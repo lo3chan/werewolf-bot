@@ -1,0 +1,44 @@
+# Local development / single-host compose file.
+# The bridge network pins an explicit private subnet so the stack does not
+# collide with other Docker networks on the host.
+services:
+  werewolf:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: werewolf-bot:latest
+    container_name: werewolf
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DATA_DIR: /data
+      HEALTH_PORT: "8080"
+      TZ: America/New_York
+    volumes:
+      - werewolf-data:/data
+    networks:
+      - werewolf-net
+    # No published port: the bot has no inbound network surface. The health
+    # probe runs inside the container.
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 45s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  werewolf-data:
+
+networks:
+  werewolf-net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 192.168.90.0/24

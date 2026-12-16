@@ -1,0 +1,17 @@
+{
+  "name": "discord-werewolf-bot",
+  "version": "0.1.0",
+  "description": "Long-form async Discord Werewolf bot with a secrecy architecture and deterministic night resolution",
+  "type": "module",
+  "engines": { "node": ">=23.4" },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "test:verbose": "node --test --test-reporter=spec tests/*.test.mjs",
+    "start": "node src/index.js",
+    "verify": "node scripts/verify.mjs"
+  },
+  "dependencies": {
+    "discord.js": "^14.16.3",
+    "zod": "^3.23.8"
+  }
+}

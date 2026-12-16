@@ -1,0 +1,303 @@
+// tests/text-safety.test.mjs — Task F: player-supplied and AI text safety
+// (F1–F6). Every assertion drives the real GameManager/router paths.
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { openDb } from '../src/store/db.js';
+import { GameManager } from '../src/runtime/game.js';
+import { buildCommands } from '../src/runtime/commands.js';
+import { createRouter } from '../src/runtime/router.js';
+import { getLastWords, MAX_LAST_WORDS } from '../src/social/lastwords.js';
+
+const GUILD = '111111111111111111';
+const NOW = Date.parse('2026-12-15T03:00:00Z'); // 22:00 ET — night window
+const GOOD_NARRATION = 'Mist curls over the village square as the cold dawn arrives.';
+
+function fakeIo() {
+  const calls = { roles: [], channels: [], sends: [], dms: [] };
+  let n = 0;
+  return {
+    calls,
+    async assignRole(userId, role) { calls.roles.push({ op: 'add', userId, role }); },
+    async removeRole(userId, role) { calls.roles.push({ op: 'remove', userId, role }); },
+    async createChannel({ name }) { n += 1; return `chan-${name}`; },
+    async deleteChannel() {},
+    async grantChannel() {},
+    async send(target, payload) { calls.sends.push({ target, payload }); n += 1; return `msg-${n}`; },
+    async editMessage() {},
+    async dm(userId, payload) { calls.dms.push({ userId, payload }); return true; },
+    async setSilence() { return true; },
+    async revokeChannel() {},
+    async adminsIn() { return []; },
+    async stateRoleIds() { return { alive: 'a-role', dead: 'd-role', player: 'p-role' }; },
+    async displayNames(ids) {
+      return Object.fromEntries(ids.map((id) => [id, `Player ${String(id).replace(/^u/, '')}`]));
+    },
+  };
+}
+
+function harness() {
+  const store = openDb(':memory:');
+  const io = fakeIo();
+  const manager = new GameManager({
+    store,
+    io,
+    clock: () => NOW,
+    rng: () => 0.42,
+    setTimeoutFn: () => ({ unref() {} }),
+    log: { warn() {}, info() {}, error() {} },
+  });
+  manager.apiKey = null; // static template tier unless a test overrides narration
+  return { store, io, manager };
+}
+
+async function startGame(manager, players, roles) {
+  await manager.createGame({ guildId: GUILD, channelId: 'lobby-chan', adminId: players[0], settings: {} });
+  for (const p of players.slice(1)) await manager.join(GUILD, p);
+  const started = await manager.start({ guildId: GUILD, actorId: players[0], overrides: { roles } });
+  assert.equal(started.ok, true, started.content);
+}
+
+const EIGHT = ['u1', 'u2', 'u3', 'u4', 'u5', 'u6', 'u7', 'u8'];
+const EIGHT_ROLES = ['wolf', 'wolf', 'seer', 'doctor', 'witch', 'villager', 'villager', 'villager'];
+const FOUR = ['u1', 'u2', 'u3', 'u4'];
+const FOUR_ROLES = ['wolf', 'seer', 'doctor', 'villager'];
+
+const publicSends = (io) =>
+  io.calls.sends.filter((s) => s.target === 'village-square').map((s) => s.payload);
+
+describe('F1: last words are sanitized, once, with mentions disabled', () => {
+  it('hanging a player neutralizes bold/role/everyone pings and posts the words once', async () => {
+    const h = harness();
+    await startGame(h.manager, EIGHT, EIGHT_ROLES);
+    const target = 'u8';
+    const set = await h.manager.lastwords({ guildId: GUILD, actorId: target, text: '**bold** <@&123456> @everyone' });
+    assert.equal(set.ok, true, set.content);
+
+    h.store.markPhase(`guild:${GUILD}`, 'day');
+    const alive = h.store.getPlayers(`guild:${GUILD}`).filter((p) => p.alive).map((p) => p.userId);
+    for (const voter of alive.filter((id) => id !== target)) {
+      await h.manager.vote({ guildId: GUILD, voterId: voter, targetId: target });
+    }
+    const res = await h.manager.resolveDay(GUILD);
+    assert.equal(res.ok, true, res.content);
+
+    const sends = publicSends(h.io);
+    const combined = sends.map((p) => p.content ?? '').join('\n');
+    assert.ok(!combined.includes('<@&123456>'), 'role mention token must never survive');
+    assert.ok(!combined.includes('@everyone'), '@everyone must never survive');
+    assert.ok(!combined.includes('**bold**'), 'raw Markdown bold must be escaped');
+    assert.ok(combined.includes('\\*\\*bold\\*\\*'), 'words are still readable, escaped');
+
+    const death = sends.find((p) => p.content?.includes(`<@${target}>`) && p.content?.includes('was hanged'));
+    assert.ok(death, 'hanging death post must exist');
+    assert.deepEqual(death.allowedMentions, { parse: [] }, 'last-words post disables mentions');
+    const hanging = sends.find((p) => p.content?.includes('**The village hangs'));
+    assert.ok(hanging, 'hanging announcement must exist');
+    assert.deepEqual(hanging.allowedMentions, { parse: ['roles'], roles: ['a-role'], users: [] }, 'hanging announcement pings @Alive only; the hanged user mention never pings');
+
+    assert.equal((combined.match(/Last words/g) ?? []).length, 1, '"Last words" appears exactly once');
+    assert.equal((combined.match(/bold/g) ?? []).length, 1, 'the words are posted exactly once');
+  });
+
+  it('caps public last words at 900 characters', async () => {
+    const h = harness();
+    await startGame(h.manager, FOUR, FOUR_ROLES);
+    const target = 'u2';
+    await h.manager.lastwords({ guildId: GUILD, actorId: target, text: 'W'.repeat(1000) });
+    const reveal = h.manager._deathReveal(GUILD, { id: target, role: 'seer' });
+    assert.ok(reveal.displayWords.length <= 900, `got ${reveal.displayWords.length}`);
+  });
+});
+
+describe('F2: empty /lastwords and builder limit', () => {
+  it('manager.lastwords returns ok:false for whitespace instead of throwing', async () => {
+    const h = harness();
+    await startGame(h.manager, FOUR, FOUR_ROLES);
+    let result;
+    assert.doesNotThrow(async () => {
+      result = await h.manager.lastwords({ guildId: GUILD, actorId: 'u2', text: '   ' });
+    });
+    result = await h.manager.lastwords({ guildId: GUILD, actorId: 'u2', text: '   ' });
+    assert.equal(result.ok, false);
+    assert.equal(result.content, 'Last words cannot be empty.');
+  });
+
+  it('the /lastwords option max_length matches the store limit', () => {
+    const cmd = buildCommands().find((b) => b.toJSON().name === 'lastwords');
+    assert.ok(cmd, '/lastwords builder must exist');
+    const option = cmd.toJSON().options.find((o) => o.name === 'text');
+    assert.equal(option.max_length, MAX_LAST_WORDS);
+    assert.equal(MAX_LAST_WORDS, 1000);
+  });
+
+  it('a router replay of /lastwords with spaces edits the deferred reply with an error', async () => {
+    const h = harness();
+    await startGame(h.manager, FOUR, FOUR_ROLES);
+    const edits = [];
+    const interaction = {
+      guildId: GUILD,
+      channelId: 'chan-village-square',
+      user: { id: 'u2' },
+      member: { permissions: { has: () => false } },
+      commandName: 'lastwords',
+      deferred: false,
+      replied: false,
+      isAutocomplete: () => false,
+      isChatInputCommand: () => true,
+      isButton: () => false,
+      isStringSelectMenu: () => false,
+      async deferReply() { this.deferred = true; return true; },
+      async editReply(body) { edits.push(body); return body; },
+      async reply(body) { edits.push(body); return body; },
+      async followUp(body) { edits.push(body); return body; },
+      options: { getString: (name) => (name === 'text' ? '   ' : null), getSubcommand: () => null },
+    };
+    const router = createRouter({ manager: h.manager, io: h.io, log: { error() {}, warn() {}, info() {} } });
+    await router.handle(interaction);
+    assert.ok(edits.length >= 1, 'the deferred interaction must be answered');
+    const content = edits.map((e) => e.content ?? '').join('\n');
+    assert.match(content, /Last words cannot be empty\./);
+  });
+});
+
+describe('F3: last words do not leak between games', () => {
+  it('a new game starts clean after the previous game ends', async () => {
+    const h = harness();
+    await startGame(h.manager, FOUR, FOUR_ROLES);
+    const allPlayers = h.store.getPlayers(`guild:${GUILD}`).map((p) => p.userId);
+    for (const id of allPlayers) {
+      await h.manager.lastwords({ guildId: GUILD, actorId: id, text: 'Stale secret from game one' });
+    }
+
+    // End game one by hanging the wolf.
+    h.store.markPhase(`guild:${GUILD}`, 'day');
+    const wolf = h.store.getPlayers(`guild:${GUILD}`)
+      .find((p) => String(p.role).split(':')[0] === 'wolf').userId;
+    const alive = h.store.getPlayers(`guild:${GUILD}`).filter((p) => p.alive).map((p) => p.userId);
+    for (const voter of alive.filter((id) => id !== wolf)) {
+      await h.manager.vote({ guildId: GUILD, voterId: voter, targetId: wolf });
+    }
+    const ended = await h.manager.resolveDay(GUILD);
+    assert.equal(ended.ok, true, ended.content);
+    for (const id of allPlayers) {
+      assert.equal(getLastWords(id), null, 'game end clears stored last words');
+    }
+
+    // Game two, fresh: kill a non-wolf player without new last words.
+    const events = [];
+    h.manager.apiKey = 'test-key';
+    h.manager.generateSummary = async (event) => {
+      events.push(event);
+      return { text: GOOD_NARRATION };
+    };
+    await startGame(h.manager, FOUR, FOUR_ROLES);
+    events.length = 0;
+    const wolf2 = h.store.getPlayers(`guild:${GUILD}`)
+      .find((p) => String(p.role).split(':')[0] === 'wolf').userId;
+    const target = h.store.getPlayers(`guild:${GUILD}`)
+      .find((p) => String(p.role).split(':')[0] !== 'wolf').userId;
+    const before = h.io.calls.sends.length;
+    await h.manager.submit({ guildId: GUILD, actorId: wolf2, ability: 'maul', targets: [target] });
+    const dawn = await h.manager.resolveDawn(GUILD);
+    assert.equal(dawn.ok, true, dawn.content);
+
+    const newSends = h.io.calls.sends.slice(before).map((s) => s.payload?.content ?? '').join('\n');
+    assert.ok(!newSends.includes('Stale secret'), 'stale last words must not appear');
+    const deathPost = h.io.calls.sends.slice(before)
+      .find((s) => s.payload?.content?.includes(`<@${target}>`) && s.payload?.content?.includes('found dead'));
+    assert.ok(deathPost, 'death post must exist');
+    assert.ok(!deathPost.payload.content.includes('Last words'), 'no stale last-words block');
+
+    const dawnEvent = events.find((e) => e.kind === 'dawn' && Array.isArray(e.deaths));
+    assert.ok(dawnEvent, 'narrator event must be generated');
+    const dead = dawnEvent.deaths[0];
+    assert.ok(dead, 'dead player must be present in the narrator event');
+    assert.ok(dead.lastWords == null || dead.lastWords === '', 'narrator lastWords must be null/empty');
+  });
+});
+
+describe('F4: narrator output is ping-free and capped', () => {
+  it('oversized model output falls back to a template <= 1500 chars with no mentions', async () => {
+    const h = harness();
+    h.manager.apiKey = 'test-key';
+    h.manager.generateSummary = async () => ({ text: 'A'.repeat(2900) + '<@&999> @everyone' });
+    await startGame(h.manager, FOUR, FOUR_ROLES);
+    const start = publicSends(h.io).find((p) => /village convenes|Night 1 falls/.test(p.content ?? ''));
+    assert.ok(start, 'start announcement must exist');
+    assert.ok(start.content.length <= 1500, `payload was ${start.content.length} chars`);
+    assert.ok(!start.content.includes('<@&999>'));
+    assert.ok(!start.content.includes('@everyone'));
+    assert.deepEqual(start.allowedMentions, { parse: [] });
+  });
+
+  it('accepted narration strips mention tokens and disables mentions', async () => {
+    const h = harness();
+    h.manager.apiKey = 'test-key';
+    h.manager.generateSummary = async () => ({ text: `${GOOD_NARRATION} <@&999> @everyone` });
+    await startGame(h.manager, FOUR, FOUR_ROLES);
+    const start = publicSends(h.io).find((p) => /village convenes|Night 1 falls/.test(p.content ?? ''));
+    assert.ok(start.content.includes(GOOD_NARRATION), 'model prose survives');
+    assert.ok(!start.content.includes('<@&999>'));
+    assert.ok(!start.content.includes('@everyone'));
+    assert.deepEqual(start.allowedMentions, { parse: [] });
+  });
+});
+
+describe('F5: rumors neutralize Markdown and pings', () => {
+  it('a fenced rumor cannot spoof blockquotes, bold or @everyone', async () => {
+    const h = harness();
+    await startGame(h.manager, FOUR, FOUR_ROLES);
+    h.store.markPhase(`guild:${GUILD}`, 'day');
+    const res = await h.manager.rumor({
+      guildId: GUILD,
+      actorId: 'u2',
+      text: '```\n@everyone **admin** ' + 'x'.repeat(700),
+    });
+    assert.equal(res.ok, true, res.content);
+    const post = publicSends(h.io).find((p) => p.content?.includes('rumor spreads'));
+    assert.ok(post, 'rumor post must exist');
+    assert.ok(!post.content.includes('```'), 'code fence must be neutralized');
+    assert.ok(!post.content.includes('@everyone'));
+    assert.ok(!post.content.includes('**admin**'), 'raw bold must be escaped');
+    assert.deepEqual(post.allowedMentions, { parse: [] });
+    assert.ok((post.content.match(/x/g) ?? []).length <= 500, '500-char rumor cap kept');
+  });
+});
+
+describe('F6: typed target/role names are escaped and truncated in errors', () => {
+  it('unknown target echoes neutralized Markdown, not raw text', async () => {
+    const h = harness();
+    await startGame(h.manager, FOUR, FOUR_ROLES);
+    const res = await h.manager.resolveTargetNames(GUILD, ['`@everyone **x**']);
+    assert.equal(res.ok, false);
+    assert.ok(res.content.includes('Nobody in this game is called'));
+    assert.ok(!res.content.includes('@everyone'));
+    assert.ok(!res.content.includes('**x**'));
+    assert.ok(!res.content.includes('`@'));
+    assert.ok(res.content.includes('\\*\\*x\\*\\*'));
+
+    const long = await h.manager.resolveTargetNames(GUILD, ['`' + 'z'.repeat(200)]);
+    assert.equal(long.ok, false);
+    assert.ok(!long.content.includes('z'.repeat(81)), 'echo is truncated to 80 characters');
+  });
+
+  it('ambiguous target list escapes display names', async () => {
+    const h = harness();
+    await startGame(h.manager, FOUR, FOUR_ROLES);
+    h.io.displayNames = async (ids) => Object.fromEntries(ids.map((id) => [id, '**twin**']));
+    const res = await h.manager.resolveTargetNames(GUILD, ['**twin**']);
+    assert.equal(res.ok, false);
+    assert.ok(res.content.includes('matches'));
+    assert.ok(!res.content.includes('**twin**'));
+    assert.ok(res.content.includes('\\*\\*twin\\*\\*'));
+  });
+
+  it('unknown /help role escapes Markdown and truncates', async () => {
+    const h = harness();
+    const res = await h.manager.help({ roleId: '`@everyone **x**' });
+    assert.ok(res.content.includes('Unknown role:'));
+    assert.ok(!res.content.includes('@everyone'));
+    assert.ok(!res.content.includes('**x**'));
+  });
+});
