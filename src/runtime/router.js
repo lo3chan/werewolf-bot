@@ -240,21 +240,31 @@ function ephemeral(interaction, content) {
 
 function buttonRows(buttons = []) {
   const rows = [];
-  const built = buttons.slice(0, 25).map((b) =>
-    new ButtonBuilder()
-      .setCustomId(String(b.customId).slice(0, 100))
-      .setLabel(String(b.label ?? '').slice(0, 80))
-      .setStyle(
-        b.style === 'Success' ? ButtonStyle.Success
-          : b.style === 'Danger' ? ButtonStyle.Danger
-            : b.style === 'Primary' ? ButtonStyle.Primary
-              : ButtonStyle.Secondary,
-      ),
-  );
-  for (let i = 0; i < built.length; i += 5) {
+  let row = new ActionRowBuilder();
+  for (const b of buttons.slice(0, 25)) {
     if (rows.length >= 5) break;
-    rows.push(new ActionRowBuilder().addComponents(built.slice(i, i + 5)));
+    if (b.newRow && row.components.length) {
+      rows.push(row);
+      row = new ActionRowBuilder();
+      if (rows.length >= 5) break;
+    }
+    row.addComponents(
+      new ButtonBuilder()
+        .setCustomId(String(b.customId).slice(0, 100))
+        .setLabel(String(b.label ?? '').slice(0, 80))
+        .setStyle(
+          b.style === 'Success' ? ButtonStyle.Success
+            : b.style === 'Danger' ? ButtonStyle.Danger
+              : b.style === 'Primary' ? ButtonStyle.Primary
+                : ButtonStyle.Secondary,
+        ),
+    );
+    if (row.components.length === 5) {
+      rows.push(row);
+      row = new ActionRowBuilder();
+    }
   }
+  if (row.components.length && rows.length < 5) rows.push(row);
   return rows;
 }
 

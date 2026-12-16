@@ -519,7 +519,7 @@ describe('runtime: §3 setup menu + §5.1 large ballot', () => {
     assert.equal(parseConfigButton('vote:123'), null);
   });
 
-  it('§5.1 switches to a dropdown ballot above 25 living players', async () => {
+  it('§5.1 switches to a dropdown ballot above 8 living players (Kill No One keeps its own row)', async () => {
     const h = harness();
     const many = Array.from({ length: 26 }, (_, i) => `p${i + 1}`);
     await lobbyWith(h.manager, many);
@@ -532,8 +532,11 @@ describe('runtime: §3 setup menu + §5.1 large ballot', () => {
     const poll = h.io.calls.sends.filter((s) => s.target === 'village-square' && s.payload.embed?.title === 'Hanging Vote').at(-1);
     assert.ok(poll, 'a hanging ballot must post');
     assert.equal(poll.payload.select?.customId, 'vote');
-    assert.equal(poll.payload.buttons, undefined, 'buttons would exceed the 25-component cap');
-    assert.ok(poll.payload.select.options.length > 20);
+    assert.equal(poll.payload.select.options.length, 26, 'every living player is in the dropdown');
+    assert.equal(poll.payload.buttons.length, 1, 'only Kill No One uses the reserved button row');
+    assert.equal(poll.payload.buttons[0].customId, 'vote:kill-no-one');
+    assert.equal(poll.payload.buttons[0].style, 'Success');
+    assert.equal(poll.payload.buttons[0].newRow, true);
   });
 });
 

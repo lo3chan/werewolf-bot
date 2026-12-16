@@ -325,7 +325,7 @@ export function buildActionPanel({
       },
     };
     const targetButtons = ability === 'maul'
-      ? [{ customId: 'actgo:maul', label: 'Kill no one', style: 'Secondary' }, ...altButtons]
+      ? [...altButtons, { customId: 'actgo:maul', label: 'Kill no one', style: 'Success', newRow: true }]
       : altButtons;
     if (targetButtons.length) out.buttons = targetButtons;
     return out;

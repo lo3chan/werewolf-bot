@@ -377,7 +377,7 @@ ok(
     ok('eclipse rewrites the live ballot', /applyEclipse\(/.test(gm));
     ok('assassinate demotes the assassin', /assassinate[\s\S]{0,800}setRole\(gameId, actorId, 'villager'\)/.test(gm));
     const ad = fs.readFileSync(path.join(repoRoot, 'src/runtime/discordAdapter.js'), 'utf8');
-    ok('buttons wrap into rows of five', /i \+= 5/.test(ad));
+    ok('buttons wrap into rows of five', /row\.components\.length === 5/.test(ad));
     ok('edits preserve components when not supplied', /payload\.components !== undefined \|\| payload\.buttons !== undefined/.test(ad));
     ok('preflight checks role hierarchy', /comparePositionTo/.test(ad));
   }

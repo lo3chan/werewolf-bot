@@ -115,20 +115,29 @@ function toComponents(buttons = []) {
   if (!buttons.length) return [];
   // A message allows 5 rows x 5 buttons = 25. The old code emitted exactly one
   // row of five, so ballots of 6-20 players silently dropped candidates 6..N.
+  // A button with `newRow` starts a fresh row so standalone actions (for
+  // example Kill No One) stay visually separated from the player buttons.
   const rows = [];
+  let row = new ActionRowBuilder();
   const capped = buttons.slice(0, 25);
-  for (let i = 0; i < capped.length; i += 5) {
-    const row = new ActionRowBuilder();
-    for (const b of capped.slice(i, i + 5)) {
-      row.addComponents(
-        new ButtonBuilder()
-          .setCustomId(String(b.customId).slice(0, 100))
-          .setLabel(String(b.label ?? 'Button').slice(0, 80))
-          .setStyle(STYLE[b.style] ?? ButtonStyle.Secondary),
-      );
+  for (const b of capped) {
+    if (b.newRow && row.components.length) {
+      rows.push(row);
+      row = new ActionRowBuilder();
     }
-    rows.push(row);
+    row.addComponents(
+      new ButtonBuilder()
+        .setCustomId(String(b.customId).slice(0, 100))
+        .setLabel(String(b.label ?? 'Button').slice(0, 80))
+        .setStyle(STYLE[b.style] ?? ButtonStyle.Secondary),
+    );
+    if (row.components.length === 5) {
+      rows.push(row);
+      row = new ActionRowBuilder();
+    }
+    if (rows.length >= 5) break;
   }
+  if (row.components.length && rows.length < 5) rows.push(row);
   return rows;
 }
 

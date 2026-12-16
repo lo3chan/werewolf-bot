@@ -2085,15 +2085,19 @@ export class GameManager {
       ),
     });
     void flags;
-    // §5.1 "persistent interactive dropdown/button poll": buttons cap at 25
-    // components, so a 20+ player game gets the dropdown form instead.
-    // 25 buttons is the hard cap (5 rows x 5); 20 was the old single-row limit.
-    const useSelect = poll.options.length > 25;
+    // §5.1 "persistent interactive dropdown/button poll": small ballots use
+    // buttons, larger ones a clean player dropdown; Kill No One always gets
+    // its own prominent row below the picker.
+    const playerOptions = poll.options.filter((id) => String(id) !== KILL_NO_ONE_ID);
+    const useSelect = playerOptions.length > 8;
     // Real display names: a button labelled "…7291" tells a player nothing.
     const names = typeof this.io.displayNames === 'function'
-      ? await this.io.displayNames(poll.options).catch(() => ({}))
+      ? await this.io.displayNames(playerOptions).catch(() => ({}))
       : {};
-    const labelOf = (id, i) => (String(id) === KILL_NO_ONE_ID ? KILL_NO_ONE_LABEL : (names[id] ? String(names[id]).slice(0, 80) : `Candidate ${i + 1}`));
+    const labelOf = (id, i) => (names[id] ? String(names[id]).slice(0, 80) : `Candidate ${i + 1}`);
+    const killNoOneButton = {
+      customId: `vote:${KILL_NO_ONE_ID}`, label: KILL_NO_ONE_LABEL, style: 'Success', newRow: true,
+    };
     const openingRun = { ...this._run(game), pollVotes: {}, pollWeights: poll.weights };
     const openingView = this._hangingTally(guildId, game, { run: openingRun });
     const messageId = await this.io.send('village-square', {
@@ -2102,11 +2106,17 @@ export class GameManager {
         ? {
             select: {
               customId: 'vote',
-              placeholder: 'Vote to hang',
-              options: poll.options.map((id, i) => ({ label: labelOf(id, i), value: id })),
+              placeholder: 'Vote to hang a player',
+              options: playerOptions.map((id, i) => ({ label: labelOf(id, i), value: id })),
             },
+            buttons: [killNoOneButton],
           }
-        : { buttons: poll.options.map((id, i) => ({ customId: `vote:${id}`, label: labelOf(id, i), style: 'Secondary' })) }),
+        : {
+            buttons: [
+              ...playerOptions.map((id, i) => ({ customId: `vote:${id}`, label: labelOf(id, i), style: 'Secondary' })),
+              killNoOneButton,
+            ],
+          }),
       embed: { title: 'Hanging Vote', description: openingView.description, fields: [] },
     });
     this._patchRun(guildId, {

@@ -107,6 +107,8 @@ describe('Kill No One on the day hanging ballot', () => {
     const button = poll.payload.buttons.find((b) => b.customId === `vote:${KILL_NO_ONE_ID}`);
     assert.ok(button, 'Kill No One button is on the ballot');
     assert.equal(button.label, KILL_NO_ONE_LABEL);
+    assert.equal(button.style, 'Success');
+    assert.equal(button.newRow, true, 'Kill No One starts its own row');
     const edited = h.io.calls.edits.at(-1);
     assert.match(String(edited.payload.embed.description), /Kill No One .*\*\*1\*\* vote/);
     const v2 = await h.manager.vote({ guildId: GUILD, voterId: 'u2', targetId: KILL_NO_ONE_ID, messageId: run.pollMessageId });
@@ -129,6 +131,8 @@ describe('Kill No One on the wolf pack vote', () => {
     const btn = (panel.buttons ?? []).find((b) => b.customId === 'actgo:maul');
     assert.ok(btn, 'Kill no one button exists on the maul panel');
     assert.equal(btn.label, 'Kill no one');
+    assert.equal(btn.style, 'Success');
+    assert.equal(btn.newRow, true, 'Kill no one gets its own button row');
   });
 
   it('a wolf can vote Kill No One; unanimous no-kill means no maul at dawn', async () => {
