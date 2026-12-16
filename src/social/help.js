@@ -423,9 +423,9 @@ function generalSections(settings) {
   ];
 
   const votingLines = [
-    '- Click a player on the ballot to vote for them.',
-    '- Changed your mind? Click the same player again to withdraw your vote.',
-    '- The player with the most votes is hanged at Night Start.',
+    '- Click a player to vote for them, or **Kill No One** to hang nobody.',
+    '- Changed your mind? Click the same choice again to withdraw your vote.',
+    '- Most votes wins: that player hangs, or nobody if **Kill No One** wins.',
     '- At least 2 votes are needed to hang anyone.',
     randomTie
       ? '- A tie for first place is broken at random.'
@@ -436,7 +436,7 @@ function generalSections(settings) {
 
   const nightLines = [
     '- Use `/act` to open your role\'s action panel, tailored to what your role can do.',
-    '- You can change your pick any time until dawn; the latest choice wins.',
+    '- Change your pick any time until dawn; **Kill No One** is a pack vote option too.',
     '- Wolves coordinate together in #wolf-den.',
     '- Night results arrive privately.',
   ];

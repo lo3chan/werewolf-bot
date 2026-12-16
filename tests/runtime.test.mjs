@@ -791,7 +791,7 @@ describe('regressions: four-way review round 2', () => {
     await h.manager._openVote(GUILD);
     const poll = h.io.calls.sends.filter((s) => s.payload.embed?.title === 'Hanging Vote').pop();
     const ids = (poll.payload.buttons ?? []).map((b) => b.customId.replace('vote:', ''));
-    assert.deepEqual(ids.slice().sort(), players.slice().sort(), 'every candidate must be votable');
+    assert.deepEqual(ids.slice().sort(), [...players, 'kill-no-one'].sort(), 'every candidate plus Kill No One must be votable');
   });
 
   it('§4.2 the Seer actually receives their reading', async () => {
@@ -1318,9 +1318,9 @@ describe('regressions: round-6 D1/D2/D3', () => {
   });
 });
 
-// Integration: settings that the menu/commands advertise must change something
+// Workstream B: settings that the menu/commands advertise must change something
 // observable. Each test below fails on the pre-fix code (probe receipts in the
-// regression: three rumors accepted in one day, "tie-revote" closing the day
+// swarm report: three rumors accepted in one day, "tie-revote" closing the day
 // with no second ballot, forgerMode stored but never sent to the resolver,
 // Collaborator kept out of #wolf-den with the toggle on).
 describe('runtime: every advertised setting changes behaviour', () => {

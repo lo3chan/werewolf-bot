@@ -19,6 +19,8 @@
 export const MAYOR_WEIGHT = 2;
 export const ECLIPSE_WOLF_WEIGHT = 2;
 export const MIN_VOTES_DEFAULT = 2;
+export const KILL_NO_ONE_ID = 'kill-no-one';
+export const KILL_NO_ONE_LABEL = 'Kill No One';
 
 function toId(entry) {
   return typeof entry === 'string' ? entry : entry?.id;
@@ -46,10 +48,13 @@ export function buildHangingPoll(alivePlayers, opts = {}) {
     mayorId = null,
     wolvesSet = new Set(),
   } = opts;
-  const options = (alivePlayers ?? []).map(toId).filter(Boolean);
+  const players = (alivePlayers ?? []).map(toId).filter(Boolean);
+  // Explicit no-hanging option on every ballot: if it leads the weighted
+  // tally, nobody is hanged; a tie still follows the board tie rule.
+  const options = [...players, KILL_NO_ONE_ID];
   const wolves = toSet(wolvesSet);
   const weights = {};
-  for (const id of options) {
+  for (const id of players) {
     let w = 1;
     // Spec §5.1: Mayor vote always counts double (independent of eclipse).
     if (mayorId != null && id === mayorId) w = MAYOR_WEIGHT;
@@ -127,6 +132,10 @@ export function resolveHangingPoll(votes, weights = {}, { minVotes = MIN_VOTES_D
   // Spec §5.1 ties: "no one is hanged (default)".
   if (leaders.length > 1) {
     return { hangedId: null, tie: true, reason: 'tie-no-lynch', tally, leaders };
+  }
+  // Explicit "Kill No One" leader: the ballot resolves with no hanging.
+  if (leaders[0] === KILL_NO_ONE_ID) {
+    return { hangedId: null, tie: false, reason: 'no-kill', tally };
   }
   return { hangedId: leaders[0], tie: false, reason: 'winner', tally };
 }

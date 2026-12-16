@@ -6,6 +6,7 @@
 // The typed `player:<name>` commands remain first-class (DM fallback, overflow).
 
 import { getRole } from '../engine/roles.js';
+import { KILL_NO_ONE_ID, KILL_NO_ONE_LABEL } from '../discord/polls.js';
 
 /** ability -> panel control kind. Must cover every key in game.js ABILITIES. */
 export const ABILITY_PANEL = Object.freeze({
@@ -152,7 +153,7 @@ function pendingSummary(pending, names) {
   const ids = pendingIds(pending);
   const mode = pendingMode(pending);
   if (!ids.length && !mode) return null;
-  const who = ids.map((id) => names?.[id] ?? `<@${id}>`).join(', ');
+  const who = ids.map((id) => (String(id) === KILL_NO_ONE_ID ? KILL_NO_ONE_LABEL : (names?.[id] ?? `<@${id}>`))).join(', ');
   if (mode && who) return `${mode}: ${who}`;
   return mode || who;
 }
@@ -323,7 +324,10 @@ export function buildActionPanel({
         options: selectOptions((id) => String(id)),
       },
     };
-    if (altButtons.length) out.buttons = altButtons;
+    const targetButtons = ability === 'maul'
+      ? [{ customId: 'actgo:maul', label: 'Kill no one', style: 'Secondary' }, ...altButtons]
+      : altButtons;
+    if (targetButtons.length) out.buttons = targetButtons;
     return out;
   }
 

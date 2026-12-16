@@ -314,7 +314,7 @@ describe('polls (§5.1 weights: mayor 2, eclipse wolf 2x + anonymous force)', ()
 
   it('lists every living player as an option', () => {
     const poll = buildHangingPoll([{ id: 'a' }, 'b'], {});
-    assert.deepEqual(poll.options, ['a', 'b']);
+    assert.deepEqual(poll.options, ['a', 'b', 'kill-no-one']);
   });
 
   it('applyEclipse is day-scoped: original weights untouched', () => {

@@ -90,8 +90,9 @@ describe('ballot tally: opening ballot', () => {
     for (const id of PLAYERS) {
       assert.match(desc, new RegExp(`^<@${id}> \u2014 \\*\\*0\\*\\* votes$`, 'm'));
     }
-    assert.equal(poll.payload.buttons.length, PLAYERS.length, 'buttons stay on the ballot');
+    assert.equal(poll.payload.buttons.length, PLAYERS.length + 1, 'buttons stay on the ballot plus Kill No One');
     assert.ok(poll.payload.buttons.some((b) => b.customId === 'vote:u3'));
+    assert.ok(poll.payload.buttons.some((b) => b.customId === 'vote:kill-no-one'), 'Kill No One button exists');
   });
 });
 

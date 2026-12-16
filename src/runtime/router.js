@@ -20,6 +20,7 @@ import { ABILITIES } from './game.js';
 import { sanitizeEcho } from '../social/safetext.js';
 import { isPackKiller, hasDenAccess } from '../engine/roles.js';
 import { buildActionPanel, parseActionComponent, abilityForRole } from './actionPanel.js';
+import { KILL_NO_ONE_ID } from '../discord/polls.js';
 
 // --- failure surface ------------------------------------------------------
 // Any handler throw lands in the `handle` catch below. Known failure classes
@@ -759,7 +760,10 @@ export function createRouter({ manager, io, log = console, isAdmin = null, onCon
         await deferUpdateFor(interaction);
         const res = act.ability === 'eclipse'
           ? await manager.eclipse({ guildId, actorId: userId })
-          : await manager.submit({ guildId, actorId: userId, ability: act.ability, targets: [] });
+          : await manager.submit({
+            guildId, actorId: userId, ability: act.ability,
+            targets: act.ability === 'maul' ? [KILL_NO_ONE_ID] : [],
+          });
         return editConfirmation(interaction, act.ability, res.content);
       }
       // `act:<ability>` on a button is the "Change it" link back to the panel.

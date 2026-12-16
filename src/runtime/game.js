@@ -42,7 +42,7 @@ import { resolveNight } from '../engine/resolver.js';
 import { checkWin } from '../engine/wincheck.js';
 import { autoBalance, validateSetup, apprenticeMentorOf } from '../engine/autobalance.js';
 import { ROLES, getRole, isPackKiller, hasDenAccess, isBetrayNight } from '../engine/roles.js';
-import { buildHangingPoll, resolveHangingPoll, applyEclipse } from '../discord/polls.js';
+import { buildHangingPoll, resolveHangingPoll, applyEclipse, KILL_NO_ONE_ID, KILL_NO_ONE_LABEL } from '../discord/polls.js';
 import { generateSummary, renderStaticTemplate, redactForAI, plainDisplayName, safeTheme } from '../ai/narrator.js';
 import { ALIVE_ROLE, DEAD_ROLE, stripAlive_addDead } from '../discord/permissions.js';
 import { buildRoleCheckButton, sanitizeWolfRelay, pickDelayMs } from '../discord/interactions.js';
@@ -1265,7 +1265,10 @@ export class GameManager {
     // Typed targets (`player:Bob`) are resolved here, not in the router: only
     // the runtime knows which players are in this game, and a DM has no member
     // picker to offer in the first place.
-    if (!targets.length && targetNames.length) {
+    if (ability === 'maul' && !targets.length && targetNames.length === 1
+      && /^(kill no one|kill none|no one|nobody)$/i.test(String(targetNames[0] ?? '').trim())) {
+      targets = [KILL_NO_ONE_ID];
+    } else if (!targets.length && targetNames.length) {
       const resolved = await this._resolveTargetNames(guildId, targetNames);
       if (!resolved.ok) return resolved;
       targets = resolved.targets;
@@ -1277,7 +1280,11 @@ export class GameManager {
       if (targets.length !== need && !(twoAllowed && targets.length === 2)) {
         return { ok: false, content: `\`/act ability:${ability}\` needs ${need} target(s).` };
       }
-      for (const t of targets) {
+      const noKillTarget = ability === 'maul' && targets.some((t) => String(t) === KILL_NO_ONE_ID);
+      if (noKillTarget && targets.length !== 1) {
+        return { ok: false, content: 'Kill No One must be your only maul choice.' };
+      }
+      if (!noKillTarget) for (const t of targets) {
         const tp = this._player(guildId, t);
         if (!tp) return { ok: false, content: `<@${t}> is not in this game.` };
         if (t === actorId && ability !== 'trap') return { ok: false, content: 'You cannot target yourself.' };
@@ -1302,7 +1309,8 @@ export class GameManager {
     }
 
     // §4.1 Wolf Cub: the resolver reads payload.second for the bonus maul.
-    const payload = { mode, text, targets, second: targets[1] ?? null };
+    const maulNoKill = ability === 'maul' && targets.length === 1 && String(targets[0]) === KILL_NO_ONE_ID;
+    const payload = { mode, text, targets, second: maulNoKill ? null : (targets[1] ?? null) };
     const res = this.store.submitAction(gameId, night, ability, actorId, targets[0] ?? null, payload);
     if (!res.ok && res.reason === 'locked') {
       return { ok: false, content: 'Your action is locked in for dawn — the lockout window has closed.' };
@@ -1331,7 +1339,9 @@ export class GameManager {
     const t0 = targets[0] ? `<@${targets[0]}>` : 'yourself';
     const tAll = targets.length ? targets.map((t) => `<@${t}>`).join(', ') : 'yourself';
     const confirm = {
-      maul: `Your vote to maul ${tAll} is recorded. You may change it until dawn.`,
+      maul: maulNoKill
+        ? 'Your vote is for Kill No One - nobody dies if the pack settles on that. You may change it until dawn.'
+        : `Your vote to maul ${tAll} is recorded. You may change it until dawn.`,
       infect: `You have infected ${t0}. They will turn at dawn.`,
       inspect: `Your reading on ${t0} is sealed. You will be told privately at dawn whether they are a wolf.`,
       sniff: `You sniffed ${t0}. The answer arrives privately at dawn.`,
@@ -1370,12 +1380,12 @@ export class GameManager {
     const ids = new Set(pack.map((p) => p.userId));
     for (const a of actions) {
       ids.add(a.actorId);
-      for (const t of a.payload?.targets ?? []) ids.add(t);
+      for (const t of a.payload?.targets ?? []) if (String(t) !== KILL_NO_ONE_ID) ids.add(t);
     }
     const names = typeof this.io.displayNames === 'function'
       ? await this.io.displayNames([...ids]).catch(() => ({}))
       : {};
-    const nameOf = (id) => names[id] ?? `<@${id}>`;
+    const nameOf = (id) => (String(id) === KILL_NO_ONE_ID ? KILL_NO_ONE_LABEL : (names[id] ?? `<@${id}>`));
 
     const lines = [`🗡️ **Pack vote - Night ${night}**`];
     if (!actions.length) {
@@ -1431,7 +1441,7 @@ export class GameManager {
     if (!witch) return;
 
     if (atLockout) this.store.lockMaulAtDawn(gameId, night);
-    if (!consensus.victimId) return;
+    if (!consensus.victimId || String(consensus.victimId) === KILL_NO_ONE_ID) return;
 
     const timer = this.store.getTimer(gameId);
     const morningMs = timer ? Date.parse(timer.nextFireAtUTC) : this.clock();
@@ -1814,9 +1824,9 @@ export class GameManager {
       ...by('maul').map((a) => ({ type: 'maul', targetId: a.targetId })),
     ];
     const consensus = maulConsensus(maulVotes);
-    const mauls = consensus.consensus ? [consensus.victimId] : [];
+    const mauls = consensus.consensus && String(consensus.victimId) !== KILL_NO_ONE_ID ? [consensus.victimId] : [];
     // §4.1 Wolf Cub double-kill when armed.
-    const cubSecond = by('maul').map((a) => a.payload?.second).filter(Boolean);
+    const cubSecond = by('maul').map((a) => a.payload?.second).filter((t) => t && String(t) !== KILL_NO_ONE_ID);
     if (consensus.consensus && game.settings.flags?.cubBonusArmed && cubSecond[0]) mauls.push(cubSecond[0]);
 
     const infect = by('infect')[0];
@@ -1962,7 +1972,7 @@ export class GameManager {
   /** Content line for the day ballot: ping only on the initial post, never on edits. */
   _ballotContent(withPing = false) {
     const head = withPing ? this._ping('alive') : '';
-    return `${head}**Day \u2014 vote to hang.** Majority of living players; Mayor's vote counts double.`;
+    return `${head}**Day \u2014 vote to hang.** Most votes wins: that player hangs, or nobody if **Kill No One** wins. Mayor's vote counts double.`;
   }
 
   /**
@@ -1981,7 +1991,7 @@ export class GameManager {
     let stale = 0;
     for (const [voterId, targetId] of Object.entries(votes)) {
       if (!targetId) continue;
-      if (!aliveSet.has(voterId) || !aliveSet.has(targetId)) {
+      if (!aliveSet.has(voterId) || (!aliveSet.has(targetId) && String(targetId) !== KILL_NO_ONE_ID)) {
         stale += 1;
         continue;
       }
@@ -1997,10 +2007,11 @@ export class GameManager {
       const raw = names?.[id] ? String(names[id]).replace(/[@*_`~|]/g, '').trim().slice(0, 40) : '';
       return raw || this._mention(id);
     };
-    const rows = alive.map((id) => ({ id, count: Number(tally[id] ?? 0) || 0 }));
+    const rows = [...alive, KILL_NO_ONE_ID].map((id) => ({ id, count: Number(tally[id] ?? 0) || 0 }));
     rows.sort((a, b) => b.count - a.count);
     const lines = rows.map(({ id, count }) => {
-      let line = `${this._mention(id)} \u2014 **${count}** ${count === 1 ? 'vote' : 'votes'}`;
+      const who = String(id) === KILL_NO_ONE_ID ? KILL_NO_ONE_LABEL : this._mention(id);
+      let line = `${who} \u2014 **${count}** ${count === 1 ? 'vote' : 'votes'}`;
       if (!anonymous && count > 0) line += ` (${(votersByTarget[id] ?? []).map(label).join(', ')})`;
       return line;
     });
@@ -2082,7 +2093,7 @@ export class GameManager {
     const names = typeof this.io.displayNames === 'function'
       ? await this.io.displayNames(poll.options).catch(() => ({}))
       : {};
-    const labelOf = (id, i) => (names[id] ? String(names[id]).slice(0, 80) : `Candidate ${i + 1}`);
+    const labelOf = (id, i) => (String(id) === KILL_NO_ONE_ID ? KILL_NO_ONE_LABEL : (names[id] ? String(names[id]).slice(0, 80) : `Candidate ${i + 1}`));
     const openingRun = { ...this._run(game), pollVotes: {}, pollWeights: poll.weights };
     const openingView = this._hangingTally(guildId, game, { run: openingRun });
     const messageId = await this.io.send('village-square', {
@@ -2124,9 +2135,10 @@ export class GameManager {
     // A vote must not elect a corpse (§8.2), but voting for yourself is legal:
     // players self-vote deliberately (to survive a tie, or to make a point) and
     // nothing in the resolver breaks when they do.
-    const target = this._player(guildId, targetId);
-    if (!target) return { ok: false, content: 'That player is not in this game.' };
-    if (!target.alive) return { ok: false, content: '<@' + targetId + '> is already dead.' };
+    const noKill = String(targetId) === KILL_NO_ONE_ID;
+    const target = noKill ? null : this._player(guildId, targetId);
+    if (!noKill && !target) return { ok: false, content: 'That player is not in this game.' };
+    if (!noKill && !target.alive) return { ok: false, content: '<@' + targetId + '> is already dead.' };
     const run = this._run(game);
     const current = run.pollVotes ?? {};
     const prior = current[voterId];
@@ -2138,12 +2150,12 @@ export class GameManager {
       delete votes[voterId];
       this._patchRun(guildId, { pollVotes: votes });
       await this._refreshHangingTally(guildId);
-      return { ok: true, content: `Vote withdrawn from <@${targetId}>. You may vote again until Night Start.` };
+      return { ok: true, content: `Vote withdrawn from ${noKill ? KILL_NO_ONE_LABEL : `<@${targetId}>`}. You may vote again until Night Start.` };
     }
     const votes = { ...current, [voterId]: targetId };
     this._patchRun(guildId, { pollVotes: votes });
     await this._refreshHangingTally(guildId);
-    return { ok: true, content: `Vote recorded for <@${targetId}>. You may change it until Night Start.` };
+    return { ok: true, content: `Vote recorded for ${noKill ? KILL_NO_ONE_LABEL : `<@${targetId}>`}. You may change it until Night Start.` };
   }
 
   /** Timer target: close the day poll, hang the plurality, open the night. */

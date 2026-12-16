@@ -126,6 +126,10 @@ describe('day ballot labels', () => {
     const ballot = h.io.calls.sends.find((s) => s.payload.buttons?.some((b) => b.customId.startsWith('vote:')));
     assert.ok(ballot, 'a ballot must open');
     for (const b of ballot.payload.buttons) {
+      if (b.customId === 'vote:kill-no-one') {
+        assert.equal(b.label, 'Kill No One');
+        continue;
+      }
       assert.match(b.label, /^Villager \d+$/, `button label "${b.label}" is not a display name`);
       assert.ok(!b.label.includes('…'), 'no truncated snowflake in the label');
     }

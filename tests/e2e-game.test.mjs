@@ -149,7 +149,7 @@ describe('E2E-1 seven-player full game (§3.2 pre-start -> §5.2 night -> §7.1 
     const alive = ['w', 's', 'd', 'v2', 'v3', 'v4']; // v1 mauled Night 1
     const poll = buildHangingPoll(alive, { mayorId: 's' }); // seer is mayor: weight 2
     assert.equal(poll.weights.s, 2);
-    assert.deepEqual(poll.options.sort(), alive.sort());
+    assert.deepEqual(poll.options.sort(), [...alive, 'kill-no-one'].sort());
     const votes = { w: 's', s: 'w', d: 'w', v2: 'w', v3: 'w', v4: 'w' };
     const r = resolveHangingPoll(votes, poll.weights);
     assert.equal(r.reason, 'winner');
