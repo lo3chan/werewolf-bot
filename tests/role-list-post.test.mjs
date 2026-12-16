@@ -203,7 +203,7 @@ describe('role-list-post: public pinned role composition per game', () => {
       'share a private lodge',
       "Inherits their mentor's role",
       'no night action',
-      'every doused player dies too',
+      'the doused player dies too',
       'Wins alone by dying on the third night',
     ]) {
       assert.ok(content.includes(needle), `missing description "${needle}" in:\n${content}`);

@@ -185,7 +185,7 @@ export const ROLE_CARDS = {
     'Village Team',
     'Eliminate every living Wolf, including the White Werewolf. If your fire kills everyone left, the game can end in a Draw.',
     'Use `/act` while alive to choose Douse and pick a player: `/act ability:douse player:<name>`. You can douse by day or by night; a daytime pick takes effect that coming night.',
-    'Your doused targets stay marked across nights, and dousing someone new replaces your old target.\n- When you die, every player you have doused dies with you.\n- If you douse yourself, your own death can set off the chain.\n- With no target marked, or a target already dead, nothing happens.',
+    'You can keep one player doused at a time - dousing someone new replaces your old target.\n- When you die, your doused player dies with you if they are still alive.\n- With no target marked, or a target already dead, nothing happens.',
   ),
   'villager': C(
     'Village Team',

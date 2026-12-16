@@ -227,7 +227,7 @@ const ROLE_DESCRIPTIONS = Object.freeze({
   'apprentice': "Inherits their mentor's role when the mentor dies permanently.",
   'villager': 'A plain villager with no night action who votes during the day.',
   'tanner': 'Wins alone by dying on the third night.',
-  'arsonist': 'Douses one player each night; if the Arsonist dies, every doused player dies too.',
+  'arsonist': 'Douses one player each night; if the Arsonist dies, the doused player dies too.',
 });
 const PIN_SLOT_KEYS = Object.freeze({
   poll: 'pinnedPollId',
