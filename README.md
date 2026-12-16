@@ -106,5 +106,4 @@ do not touch the network.
 
 ## License
 
-No license has been chosen for this project yet. Add a `LICENSE` file before
-publishing if you intend to grant usage rights.
+MIT - see [`LICENSE`](LICENSE).
