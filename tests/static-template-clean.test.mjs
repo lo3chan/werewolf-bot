@@ -79,7 +79,7 @@ describe('game-start static template is phase-aware', () => {
     const out = renderStaticTemplate({ kind: 'game-start', phase: 'night', players: 15 }, HOSTILE_THEME);
     assert.match(out, /Night falls over the village\./);
     assert.ok(out.includes('15 souls are sealed in'));
-    assert.match(out, /door bolts shut/i);
+    assert.match(out, /doors bolt shut/i);
   });
 
   it('night start without a count uses the village-sealed variant', () => {
@@ -131,7 +131,7 @@ describe('buildSystemPrompt game-start guidance differs by phase', () => {
     assert.match(day, /day vote|day begins/i);
     assert.doesNotMatch(day, /nightfall|night falls/i);
     assert.match(day, /SPOILER RULES/i);
-    assert.match(day, /under 120 words/i);
+    assert.match(day, /45 words/i);
     assert.match(day, /no lists/i);
     assert.match(day, /@everyone/);
     assert.ok(day.includes('<@...>'));
@@ -146,7 +146,7 @@ describe('buildSystemPrompt game-start guidance differs by phase', () => {
     assert.match(night, /doors bolt shut|first choices|dark/i);
     assert.doesNotMatch(night, /convenes|first day vote/i);
     assert.match(night, /SPOILER RULES/i);
-    assert.match(night, /under 120 words/i);
+    assert.match(night, /45 words/i);
     assert.ok(night.includes('<@...>'));
     assert.ok(!night.includes('\n'));
   });

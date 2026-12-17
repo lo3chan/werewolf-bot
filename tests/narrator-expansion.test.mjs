@@ -441,7 +441,7 @@ describe('buildSystemPrompt kind guidance', () => {
   it('every kind keeps the shared format and no-mention rules', () => {
     for (const kind of ['hanging', 'night', 'game-end', undefined, 'dawn', 'game-start']) {
       const p = buildSystemPrompt('Noir', kind);
-      assert.match(p, /under 120 words/i);
+      assert.match(p, /45 words/i);
       assert.match(p, /no lists/i);
       assert.match(p, /no reasoning or drafts/i);
       assert.match(p, /@mentions/);

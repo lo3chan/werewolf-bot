@@ -131,7 +131,7 @@ export const ROLE_BRIEFS = {
     command: null,
   },
   arsonist: {
-    blurb: 'You are on the village side. At any time while you are alive you can douse one player with fuel. If you die, your doused player goes down with you.',
+    blurb: 'You are on the village side. At any time while you are alive you can douse one player with fuel. If you die, your most recently doused player goes down with you.',
     command: '/douse target:<player>',
   },
 };
