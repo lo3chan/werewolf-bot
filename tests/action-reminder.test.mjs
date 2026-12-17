@@ -1,0 +1,31 @@
+// tests/action-reminder.test.mjs — every channel post carries the small
+// /act and /help reminder footer, without duplication or overflow.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { ACTION_REMINDER, withActionReminder } from '../src/runtime/discordAdapter.js';
+
+test('appends the reminder under post content', () => {
+  const out = withActionReminder('**Night 1 begins.**');
+  assert.equal(out, `**Night 1 begins.**\n${ACTION_REMINDER}`);
+  assert.match(ACTION_REMINDER, /\/act/);
+  assert.match(ACTION_REMINDER, /\/help/);
+  assert.match(ACTION_REMINDER, /DMs and chat/i);
+  assert.ok(ACTION_REMINDER.startsWith('-#'), 'small subtext line');
+});
+
+test('does not duplicate a reminder already present', () => {
+  const once = withActionReminder('Hello');
+  assert.equal(withActionReminder(once), once);
+});
+
+test('keeps the whole message within Discord 2000-char limit', () => {
+  const long = 'x'.repeat(2500);
+  const out = withActionReminder(long);
+  assert.ok(out.length <= 2000);
+  assert.ok(out.endsWith(ACTION_REMINDER));
+});
+
+test('empty content still gets the reminder', () => {
+  assert.equal(withActionReminder(''), ACTION_REMINDER);
+});

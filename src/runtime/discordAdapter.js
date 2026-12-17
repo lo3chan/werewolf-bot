@@ -111,6 +111,17 @@ function toEmbed(embed) {
   return e;
 }
 
+// Tiny reminder footer shown under every bot post in the game channels.
+export const ACTION_REMINDER = '-# Use `/act` to take actions | `/help` for more information about the game. Works in DMs and chat.';
+export function withActionReminder(content) {
+  const raw = String(content ?? '');
+  if (raw.includes('`/act` to take actions')) return raw;
+  if (!raw.trim()) return ACTION_REMINDER;
+  const room = 2000 - ACTION_REMINDER.length - 1;
+  const body = raw.length > room ? raw.slice(0, room).trimEnd() : raw;
+  return `${body}\n${ACTION_REMINDER}`;
+}
+
 function toComponents(buttons = []) {
   if (!buttons.length) return [];
   // A message allows 5 rows x 5 buttons = 25. The old code emitted exactly one
@@ -756,7 +767,7 @@ export function createDiscordAdapter({ client, guildId, log = console }) {
         if (components.length >= 5) components.length = 4;
         components.unshift(toSelectRow(payload.select));
       }
-      const body = { content: String(payload.content ?? '').slice(0, 2000), components };
+      const body = { content: withActionReminder(payload.content).slice(0, 2000), components };
       // Never let player-authored text ping anyone unless the caller opts in.
       body.allowedMentions = payload.allowedMentions ?? { parse: ['roles'], users: [] };
       const embed = toEmbed(payload.embed);
@@ -778,7 +789,7 @@ export function createDiscordAdapter({ client, guildId, log = console }) {
       }
       // An edit REPLACES components wholesale, so an absent `buttons` used to
       // erase the lobby's Join/Start row on the first refresh.
-      const body = { content: String(payload.content ?? '').slice(0, 2000) };
+      const body = { content: withActionReminder(payload.content).slice(0, 2000) };
       if (payload.components !== undefined || payload.buttons !== undefined || payload.select !== undefined) {
         let components = payload.components ?? toComponents(payload.buttons ?? []);
         if (payload.select) {
