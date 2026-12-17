@@ -15,7 +15,7 @@ const GUILD = '111111111111111111';
 const NOW = Date.parse('2026-12-15T03:00:00Z'); // 22:00 ET — night window
 const FOUR = ['u1', 'u2', 'u3', 'u4'];
 const FOUR_ROLES = ['wolf', 'seer', 'doctor', 'villager'];
-const ALLOW = { parse: ['roles'], roles: ['a-role'], users: [] };
+const ALLOW = { parse: [], roles: ['a-role'], users: [] };
 
 function fakeIo() {
   const calls = { sends: [] };

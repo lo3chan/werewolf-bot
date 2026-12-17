@@ -98,7 +98,16 @@ export function createScheduler({ manager, store, clock = () => Date.now(), log 
         log.error?.(`[scheduler] recovery ${guildId}: ${err?.stack ?? err}`);
       }
     }
-    for (const t of pending) armGame(guildOf(t.gameId));
+    for (const t of pending) {
+      const guildId = guildOf(t.gameId);
+      // A restart during the day after a failed ballot post used to leave the
+      // village with no vote for the rest of the day. Re-open a missing poll.
+      if (typeof manager.recoverDayPoll === 'function') {
+        await manager.recoverDayPoll(guildId).catch((err) =>
+          log.error?.(`[scheduler] poll recovery ${guildId}: ${err?.message ?? err}`));
+      }
+      armGame(guildId);
+    }
     return { firedNow: fireNow.length, pending: pending.length };
   }
 

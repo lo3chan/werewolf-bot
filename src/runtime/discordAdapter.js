@@ -122,6 +122,18 @@ export function withActionReminder(content) {
   return `${body}\n${ACTION_REMINDER}`;
 }
 
+// Discord rejects parse:['roles'] together with an explicit roles:[...] list.
+// Normalize so every caller produces a valid allowed_mentions payload.
+export function normalizeAllowedMentions(allowed) {
+  if (!allowed || typeof allowed !== 'object') return allowed;
+  const out = { ...allowed };
+  if (Array.isArray(out.parse) && out.parse.includes('roles')
+      && Array.isArray(out.roles) && out.roles.length) {
+    out.parse = out.parse.filter((x) => x !== 'roles');
+  }
+  return out;
+}
+
 function toComponents(buttons = []) {
   if (!buttons.length) return [];
   // A message allows 5 rows x 5 buttons = 25. The old code emitted exactly one
@@ -769,7 +781,7 @@ export function createDiscordAdapter({ client, guildId, log = console }) {
       }
       const body = { content: withActionReminder(payload.content).slice(0, 2000), components };
       // Never let player-authored text ping anyone unless the caller opts in.
-      body.allowedMentions = payload.allowedMentions ?? { parse: ['roles'], users: [] };
+      body.allowedMentions = normalizeAllowedMentions(payload.allowedMentions) ?? { parse: ['roles'], users: [] };
       const embed = toEmbed(payload.embed);
       if (embed) body.embeds = [embed];
       const msg = await ch.send(body);
@@ -799,7 +811,7 @@ export function createDiscordAdapter({ client, guildId, log = console }) {
         }
         body.components = components;
       }
-      body.allowedMentions = payload.allowedMentions ?? { parse: ['roles'], users: [] };
+      body.allowedMentions = normalizeAllowedMentions(payload.allowedMentions) ?? { parse: ['roles'], users: [] };
       const embed = toEmbed(payload.embed);
       if (embed) body.embeds = [embed];
       await msg.edit(body).catch((err) => {
@@ -816,7 +828,7 @@ export function createDiscordAdapter({ client, guildId, log = console }) {
         const user = await client.users.fetch(userId);
         await user.send({
           content: String(payload.content ?? '').slice(0, 2000),
-          allowedMentions: payload.allowedMentions ?? { parse: [] },
+          allowedMentions: normalizeAllowedMentions(payload.allowedMentions) ?? { parse: [] },
         });
         return true;
       } catch {

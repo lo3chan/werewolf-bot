@@ -94,7 +94,7 @@ describe('F1: last words are sanitized, once, with mentions disabled', () => {
     assert.deepEqual(death.allowedMentions, { parse: [] }, 'last-words post disables mentions');
     const hanging = sends.find((p) => p.content?.includes('**The village hangs'));
     assert.ok(hanging, 'hanging announcement must exist');
-    assert.deepEqual(hanging.allowedMentions, { parse: ['roles'], roles: ['a-role'], users: [] }, 'hanging announcement pings @Alive only; the hanged user mention never pings');
+    assert.deepEqual(hanging.allowedMentions, { parse: [], roles: ['a-role'], users: [] }, 'hanging announcement pings @Alive only; the hanged user mention never pings');
 
     assert.equal((combined.match(/Last words/g) ?? []).length, 1, '"Last words" appears exactly once');
     assert.equal((combined.match(/bold/g) ?? []).length, 1, 'the words are posted exactly once');

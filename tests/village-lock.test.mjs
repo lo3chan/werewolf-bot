@@ -86,7 +86,7 @@ describe('Brief A: read-only toggle + first-night numbering + timestamps', () =>
     assert.ok(ballot, 'ballot posted');
     assert.match(ballot.payload.content, /^<@&a-role> \*\*Day — vote to hang\.\*\*/);
     assert.match(ballot.payload.content, /Voting closes <t:\d+:t> \(<t:\d+:R>\)\./);
-    assert.deepEqual(ballot.payload.allowedMentions, { parse: ['roles'], roles: ['a-role'], users: [] });
+    assert.deepEqual(ballot.payload.allowedMentions, { parse: [], roles: ['a-role'], users: [] });
   });
 
   it('day → night locks, numbers Night 1, pings @Alive, opens pack poll, and pings living wolves with lore', async () => {
@@ -107,7 +107,7 @@ describe('Brief A: read-only toggle + first-night numbering + timestamps', () =>
     const squareNight = io.calls.sends.filter((s) => s.target === 'village-square' && /Night 1 begins\./.test(s.payload.content)).at(-1);
     assert.ok(squareNight, 'night post exists');
     assert.match(squareNight.payload.content, /^<@&a-role> \*\*Night 1 begins\.\*\* Dawn breaks <t:\d+:t> \(<t:\d+:R>\)\.\n\n/);
-    assert.deepEqual(squareNight.payload.allowedMentions, { parse: ['roles'], roles: ['a-role'], users: [] });
+    assert.deepEqual(squareNight.payload.allowedMentions, { parse: [], roles: ['a-role'], users: [] });
     const publicLore = squareNight.payload.content.split('\n\n').slice(1).join('\n\n');
 
     const packPoll = io.calls.sends.filter((s) => s.target === 'wolf-den' && /Pack vote - Night 1/.test(s.payload.content));
@@ -207,7 +207,7 @@ describe('Brief A: read-only toggle + first-night numbering + timestamps', () =>
     const night = io2.calls.sends.find((s) => s.target === 'village-square' && /Night 1 begins\./.test(s.payload.content));
     assert.ok(night, 'night post after attach');
     assert.match(night.payload.content, /^<@&alive-boot> \*\*Night 1 begins\.\*\*/);
-    assert.deepEqual(night.payload.allowedMentions, { parse: ['roles'], roles: ['alive-boot'], users: [] });
+    assert.deepEqual(night.payload.allowedMentions, { parse: [], roles: ['alive-boot'], users: [] });
   });
 });
 

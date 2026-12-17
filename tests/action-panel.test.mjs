@@ -313,6 +313,25 @@ describe('action panel rendering', () => {
     assert.ok(allComponentIds(sel.replies[0]).includes('act:heal'), 'Change it button reopens panel');
   });
 
+  it('alpha wolf panel defaults to infect and selecting a target stores an infect action', async () => {
+    const h = await startedGame(['alpha-wolf', 'wolf', 'seer', 'doctor', 'villager']);
+    const alpha = h.userWith('alpha-wolf');
+    const victim = h.listPlayers().find((p) => p.userId !== alpha).userId;
+    const open = interaction({ type: 'command', commandName: 'act', userId: alpha });
+    await h.router.handle(open);
+    assert.equal(open.replies.length, 1);
+    const comps = jsonRows(open.replies[0]);
+    const selects = comps.flatMap((c) => c.components ?? c).filter((c) => c.type === 3);
+    assert.ok(selects.some((s) => s.custom_id === 'act:infect'), 'primary select is infect');
+    assert.ok(!selects.some((s) => s.custom_id === 'act:maul'), 'no maul select by default');
+    const sel = interaction({ type: 'select', customId: 'act:infect', values: [victim], userId: alpha });
+    await h.router.handle(sel);
+    assert.match(sel.replies[0].content, /infected/i);
+    const row = h.store.getAction(`guild:${GUILD}`, 1, 'infect', alpha);
+    assert.ok(row, 'infect action was stored');
+    assert.equal(String(row.targetId), victim);
+  });
+
   it('a player without the ability gets the ephemeral refusal', async () => {
     const h = await startedGame();
     const villager = h.userWith('villager');

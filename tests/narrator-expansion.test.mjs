@@ -29,7 +29,7 @@ globalThis.fetch = async () => {
 
 const GUILD = '111111111111111111';
 const NOW = Date.parse('2026-12-15T03:00:00Z');
-const ALLOW = { parse: ['roles'], roles: ['a-role'], users: [] };
+const ALLOW = { parse: [], roles: ['a-role'], users: [] };
 const FIVE = ['u1', 'u2', 'u3', 'u4', 'u5'];
 const FIVE_ROLES = ['wolf', 'seer', 'doctor', 'villager', 'villager'];
 const FOUR = ['u1', 'u2', 'u3', 'u4'];

@@ -953,7 +953,7 @@ export class GameManager {
 
     // The old §1.2 admin-bypass warning is gone: secret rooms are private
     // threads now, which an Administrator cannot see either (proven on
-    // this server), so warning the lobby that admins can read them was false.
+    // JESSCORD), so warning the lobby that admins can read them was false.
     const adminWarning = '';
 
     const roles = autoBalance(playerIds.length, overrides);
@@ -1850,7 +1850,10 @@ export class GameManager {
    */
   _pingAllowed(kind) {
     const id = this._roleIds?.[kind];
-    return id ? { parse: ['roles'], roles: [id], users: [] } : { parse: [] };
+    // Discord rejects parse:['roles'] together with an explicit roles array
+    // (MESSAGE_ALLOWED_MENTIONS_PARSE_EXCLUSIVE). Explicit IDs are the tight
+    // allowlist; parse stays empty so the payload is valid.
+    return id ? { parse: [], roles: [id], users: [] } : { parse: [] };
   }
 
   /**
@@ -2319,6 +2322,24 @@ export class GameManager {
       return true;
     } catch (err) {
       this.log?.warn?.(`[runtime] ballot tally refresh failed: ${err?.message ?? err}`);
+      return false;
+    }
+  }
+
+  /**
+   * Crash/failure recovery: if the game is in day but no ballot message was
+   * recorded (e.g. the post failed), open the hanging vote now instead of
+   * leaving the village with no way to vote until Night Start.
+   */
+  async recoverDayPoll(guildId) {
+    const game = this._game(guildId);
+    if (!game || game.phase !== 'day') return false;
+    if (this._run(game).pollMessageId) return false;
+    try {
+      const poll = await this._openVote(guildId);
+      return Boolean(poll?.messageId);
+    } catch (err) {
+      this.log?.error?.(`[runtime] ${guildId}: day ballot recovery failed: ${err?.message ?? err}`);
       return false;
     }
   }

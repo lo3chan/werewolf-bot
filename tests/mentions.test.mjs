@@ -96,6 +96,16 @@ describe('role pings reach players', () => {
     assert.deepEqual(body.allowedMentions.parse, ['roles'], 'roles must be parseable or nothing pings');
   });
 
+  it('normalizes parse roles plus an explicit roles array so Discord accepts it', async () => {
+    const f = fakeClient();
+    const io = createDiscordAdapter({ client: f.client, guildId: 'guild-1', log: { warn() {}, info() {} } });
+    await io.send('village-square', {
+      content: '<@&role-Alive> dawn.',
+      allowedMentions: { parse: ['roles'], roles: ['role-Alive'], users: [] },
+    });
+    assert.deepEqual(f.sent[0].allowedMentions, { parse: [], roles: ['role-Alive'], users: [] });
+  });
+
   it('keeps an explicit allowlist when the caller passes one', async () => {
     const f = fakeClient();
     const io = createDiscordAdapter({ client: f.client, guildId: 'guild-1', log: { warn() {}, info() {} } });
