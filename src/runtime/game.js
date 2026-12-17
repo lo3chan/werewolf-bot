@@ -953,7 +953,7 @@ export class GameManager {
 
     // The old §1.2 admin-bypass warning is gone: secret rooms are private
     // threads now, which an Administrator cannot see either (proven on
-    // JESSCORD), so warning the lobby that admins can read them was false.
+    // this server), so warning the lobby that admins can read them was false.
     const adminWarning = '';
 
     const roles = autoBalance(playerIds.length, overrides);
