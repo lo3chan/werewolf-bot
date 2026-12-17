@@ -14,7 +14,7 @@ const GUILD = '111111111111111111';
 const NOW = Date.parse('2026-12-15T03:00:00Z');
 
 function fakeIo() {
-  const calls = { sends: [], edits: [], dms: [] };
+  const calls = { sends: [], edits: [], dms: [], pins: [] };
   let n = 0;
   return {
     calls,
@@ -25,6 +25,7 @@ function fakeIo() {
     async grantChannel() {},
     async send(target, payload) { calls.sends.push({ target, payload }); n += 1; return `msg-${n}`; },
     async editMessage(target, messageId, payload) { calls.edits.push({ target, messageId, payload }); },
+    async pinMessage(channel, messageId, pinned) { calls.pins.push({ channel, messageId, pinned }); return true; },
     async dm(userId, payload) { calls.dms.push({ userId, payload }); return true; },
     async setSilence() { return true; },
     async revokeChannel() {},
@@ -167,18 +168,23 @@ describe('pack vote in #wolf-den', () => {
     const victim = h.withRole('villager');
     assert.equal(h.packVote().length, 1, 'night start posts the pack poll');
     const firstPackMessage = h.manager._run(h.manager._game(GUILD)).packMessageId;
+    assert.ok(h.io.calls.pins.some((x) => x.channel === 'wolf-den' && x.messageId === firstPackMessage && x.pinned === true), 'pack vote menu is pinned in wolf-den at night start');
     await h.manager.submit({ guildId: GUILD, actorId: wolf, ability: 'maul', targets: [victim] });
     assert.equal(h.packVote().length, 1, 'a vote edits the existing poll');
     assert.ok(firstPackMessage, 'the tally message id is stored');
 
     await h.manager.resolveDawn(GUILD);
     // The reset belongs to the night rollover (resolveDay), not to dawn: the
-    // pack keeps looking at its last vote while the village deliberates.
+    // pack keeps looking at its last vote while the village deliberates — but
+    // the ballot is unpinned when morning comes.
     assert.equal(h.manager._run(h.manager._game(GUILD)).packMessageId, firstPackMessage, 'dawn keeps the tally');
+    assert.equal(h.manager._run(h.manager._game(GUILD)).pinnedPackId, null, 'dawn clears the pack pin slot');
+    assert.ok(h.io.calls.pins.some((x) => x.channel === 'wolf-den' && x.messageId === firstPackMessage && x.pinned === false), 'dawn unpins the pack vote menu');
     await h.manager.resolveDay(GUILD);
     const run = h.manager._run(h.manager._game(GUILD));
     assert.ok(run.packMessageId, 'the new night opens a fresh pack poll at night start');
     assert.notEqual(run.packMessageId, firstPackMessage, 'fresh message id for night 2');
+    assert.ok(h.io.calls.pins.some((x) => x.channel === 'wolf-den' && x.messageId === run.packMessageId && x.pinned === true), 'night 2 pack menu is pinned');
     assert.equal(h.packVote().length, 2, 'night 2 posts its own message');
     assert.match(h.packVote().at(-1).payload.content, /Pack vote - Night 2/);
 

@@ -125,10 +125,11 @@ describe('Brief A: read-only toggle + first-night numbering + timestamps', () =>
     assert.match(content, /belongs to the pack/, 'wolf-perspective lore');
     assert.ok(content.indexOf('**Wolf den — Night 1.**') > content.indexOf(`<@${wolf.userId}>`), 'headline follows mentions');
 
-    const noHang = io.calls.sends.find((s) => s.target === 'village-square' && /No hanging today/.test(s.payload.content));
-    assert.ok(noHang, 'no-hanging post exists');
-    assert.match(noHang.payload.content, /\*\*No hanging today\*\* — Not enough voices called for a hanging\. Night falls <t:\d+:t> \(<t:\d+:R>\)\.\n\n/);
-    assert.ok(!/min-threshold|no-kill|tie-no-lynch/.test(noHang.payload.content), 'no raw reason codes');
+    const noHang = io.calls.sends.filter((s) => s.target === 'village-square' && /No hanging today/.test(s.payload.content));
+    assert.equal(noHang.length, 1, 'no-hanging result is folded into the single night post');
+    assert.ok(noHang[0].payload.content.includes('**Night 1 begins.**'), 'folded into the Night 1 begins post');
+    assert.match(noHang[0].payload.content, /\*\*No hanging today\*\* — Not enough voices called for a hanging\./);
+    assert.ok(!/min-threshold|no-kill|tie-no-lynch/.test(noHang[0].payload.content), 'no raw reason codes');
 
     // night → day via dawn: unlocks and dawn post carries the next-night tag
     const dawn = await h.manager.resolveDawn(GUILD);

@@ -295,8 +295,13 @@ function panelComponents(panel) {
   return components;
 }
 
-export function createRouter({ manager, io, log = console, isAdmin = null, onConfig = null, newRef = null }) {
+export function createRouter({ manager, io, log = console, isAdmin = null, onConfig = null, newRef = null, fallbackGuildId = null }) {
   const admin = isAdmin ?? ((member) => Boolean(member?.permissions?.has?.('ManageGuild') ?? false));
+  // Slash commands can arrive in a DM where interaction.guildId is null. The
+  // bot serves one configured game server, so fall back to that guild and let
+  // the normal membership/role checks decide what the DM user may do.
+  const resolveGuildId = (interaction) =>
+    interaction.guildId ?? (typeof fallbackGuildId === 'function' ? fallbackGuildId() : fallbackGuildId) ?? null;
   const makeRef = typeof newRef === 'function' ? newRef : () => randomBytes(3).toString('hex');
   // In-flight guards: double-clicking a lobby button must not run two
   // concurrent join/leave/start calls (start would deal roles twice).
@@ -536,9 +541,9 @@ export function createRouter({ manager, io, log = console, isAdmin = null, onCon
     if (typeof interaction.deferReply === 'function') {
       await interaction.deferReply({ flags: MessageFlags.Ephemeral }).catch(() => {});
     }
-    const guildId = interaction.guildId;
+    const guildId = resolveGuildId(interaction);
     const userId = interaction.user.id;
-    if (!guildId) return ephemeral(interaction, 'Werewolf runs inside a server, not in DMs.');
+    if (!guildId) return ephemeral(interaction, 'Werewolf is not linked to a server yet — an admin must run /game create in the server first.');
     const name = interaction.commandName;
     const opts = interaction.options;
 
@@ -716,7 +721,8 @@ export function createRouter({ manager, io, log = console, isAdmin = null, onCon
   }
 
   async function handleButton(interaction) {
-    const guildId = interaction.guildId;
+    const guildId = resolveGuildId(interaction);
+    if (!guildId) return ephemeral(interaction, 'Werewolf is not linked to a server yet — an admin must run /game create in the server first.');
     const userId = interaction.user.id;
     const id = interaction.customId;
 
@@ -833,7 +839,8 @@ export function createRouter({ manager, io, log = console, isAdmin = null, onCon
 
   async function handleSelect(interaction) {
     const id = interaction.customId;
-    const guildId = interaction.guildId;
+    const guildId = resolveGuildId(interaction);
+    if (!guildId) return ephemeral(interaction, 'Werewolf is not linked to a server yet — an admin must run /game create in the server first.');
     const value = interaction.values?.[0];
 
     if (id === MENU_SELECT_ID) {
@@ -894,7 +901,7 @@ export function createRouter({ manager, io, log = console, isAdmin = null, onCon
   async function handleAutocomplete(interaction) {
     try {
       if (interaction.commandName === 'act') {
-        const guildId = interaction.guildId;
+        const guildId = resolveGuildId(interaction);
         const userId = interaction.user?.id;
         const focused = String(interaction.options?.getFocused?.() ?? '').toLowerCase();
         const list = typeof manager.abilitiesFor === 'function'

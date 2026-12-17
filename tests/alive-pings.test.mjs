@@ -104,8 +104,9 @@ describe('@Alive ping on dawn and hanging outcome', () => {
     assert.equal(res.ok, true, res.content);
 
     const none = publicSends(h.io).find((p) => p.content?.includes('**No hanging today**'));
-    assert.ok(none, 'no-hanging announcement must exist');
-    assert.match(none.content, /^<@&a-role> \*\*No hanging today\*\*/);
+    assert.ok(none, 'no-hanging result must be folded into the night post');
+    assert.match(none.content, /^<@&a-role> \*\*Night \d+ begins\.\*\*/);
+    assert.match(none.content, /\n\n\*\*No hanging today\*\* — /);
     assert.deepEqual(none.allowedMentions, ALLOW);
   });
 

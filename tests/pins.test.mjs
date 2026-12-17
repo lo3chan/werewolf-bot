@@ -83,8 +83,10 @@ describe('pins: active ballot and latest story live at the top of #village-squar
     assert.ok(io.calls.pins.some((p) => p.messageId === pollId && p.pinned === false), 'closed ballot unpinned');
     assert.ok(io.calls.pins.some((p) => p.messageId === firstStory && p.pinned === false), 'old story unpinned');
     assert.ok(run.pinnedStoryId && run.pinnedStoryId !== firstStory, 'latest story (Night begins) is pinned');
-    const newestPinned = io.calls.pins.filter((p) => p.pinned).at(-1);
+    const newestPinned = io.calls.pins.filter((p) => p.pinned && p.channel === 'village-square').at(-1);
     assert.equal(newestPinned.messageId, run.pinnedStoryId);
+    assert.ok(run.pinnedPackId, 'pack ballot is pinned in wolf-den');
+    assert.ok(io.calls.pins.some((p) => p.channel === 'wolf-den' && p.messageId === run.pinnedPackId && p.pinned === true), 'pack menu pinned');
     assert.ok(!run.pinnedPollId, 'no ballot held while night runs');
   });
 

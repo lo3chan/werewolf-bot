@@ -291,6 +291,7 @@ const PIN_SLOT_KEYS = Object.freeze({
   poll: 'pinnedPollId',
   story: 'pinnedStoryId',
   roles: 'pinnedRolesId',
+  pack: 'pinnedPackId',
 });
 
 /**
@@ -551,7 +552,7 @@ export class GameManager {
    * that held the slot before. Failures are advisory: pins are a convenience,
    * never a state transition.
    */
-  async _pinSlot(guildId, slot, messageId) {
+  async _pinSlot(guildId, slot, messageId, channel = 'village-square') {
     if (!messageId || typeof this.io.pinMessage !== 'function') return;
     const game = this._game(guildId);
     if (!game) return;
@@ -559,10 +560,10 @@ export class GameManager {
     const prev = this._run(game)[key] ?? null;
     try {
       if (prev && String(prev) !== String(messageId)) {
-        await this.io.pinMessage('village-square', prev, false);
+        await this.io.pinMessage(channel, prev, false);
       }
       if (String(prev) !== String(messageId)) {
-        const ok = await this.io.pinMessage('village-square', messageId, true);
+        const ok = await this.io.pinMessage(channel, messageId, true);
         if (ok !== false && this._game(guildId)) this._patchRun(guildId, { [key]: messageId });
       }
     } catch (err) {
@@ -571,7 +572,7 @@ export class GameManager {
   }
 
   /** Drop the pin held by `slot` (e.g. the ballot when the day closes). */
-  async _unpinSlot(guildId, slot) {
+  async _unpinSlot(guildId, slot, channel = 'village-square') {
     if (typeof this.io.pinMessage !== 'function') return;
     const game = this._game(guildId);
     if (!game) return;
@@ -580,7 +581,7 @@ export class GameManager {
     if (!prev) return;
     this._patchRun(guildId, { [key]: null });
     try {
-      await this.io.pinMessage('village-square', prev, false);
+      await this.io.pinMessage(channel, prev, false);
     } catch (err) {
       this.log?.warn?.(`[runtime] unpin ${slot} failed: ${err?.message ?? err}`);
     }
@@ -1562,9 +1563,15 @@ export class GameManager {
     try {
       if (run.packMessageId) {
         await this.io.editMessage('wolf-den', run.packMessageId, { content, ...menu });
+        if (game.phase === 'night' && String(run.pinnedPackId ?? '') !== String(run.packMessageId)) {
+          await this._pinSlot(guildId, 'pack', run.packMessageId, 'wolf-den');
+        }
       } else {
         const messageId = await this.io.send('wolf-den', { content, ...menu });
         this._patchRun(guildId, { packMessageId: messageId });
+        if (game.phase === 'night' && messageId) {
+          await this._pinSlot(guildId, 'pack', messageId, 'wolf-den');
+        }
       }
     } catch (err) {
       this.log.warn?.(`[runtime] pack vote refresh failed: ${err?.message ?? err}`);
@@ -1653,6 +1660,8 @@ export class GameManager {
     const game = this._requireGame(guildId);
     const gameId = this.gameIdFor(guildId);
     if (game.phase !== 'night') return { ok: false, content: 'Not night — the village is not asleep, so there is no dawn to resolve.' };
+    // Morning closes the pack ballot: unpin it before the day begins.
+    await this._unpinSlot(guildId, 'pack', 'wolf-den');
 
     const night = this._run(game).night ?? 1;
     this.store.lockMaulAtDawn(gameId, night);
@@ -2451,6 +2460,7 @@ export class GameManager {
     let announced = true;
     let nightPending = null;
     let wolfPending = null;
+    let noHangingFold = '';
     let win = null;
     const aliveSnapshot = () =>
       this._players(guildId).map((p) => ({ id: p.userId, role: String(p.role).split(':')[0], alive: p.alive }));
@@ -2538,13 +2548,23 @@ export class GameManager {
       if (!freshDay || freshDay.phase !== 'day') {
         return { ok: false, content: 'The game ended while the day was resolving.' };
       }
-      announced = await this._sendStory(guildId, {
-        content: withNarration(
-          `${this._ping('alive')}**No hanging today** — ${noHangingReasonText(result.reason)}${nightFallLine}`,
+      if (win?.over) {
+        // No night follows a finished game, so the day result must post now.
+        announced = await this._sendStory(guildId, {
+          content: withNarration(
+            `${this._ping('alive')}**No hanging today** — ${noHangingReasonText(result.reason)}${nightFallLine}`,
+            noHangingSummary,
+          ),
+          allowedMentions: this._pingAllowed('alive'),
+        }) && announced;
+      } else {
+        // Fold the no-hanging result into the Night N begins post below so the
+        // village gets one story message per nightfall instead of two.
+        noHangingFold = withNarration(
+          `**No hanging today** — ${noHangingReasonText(result.reason)}`,
           noHangingSummary,
-        ),
-        allowedMentions: this._pingAllowed('alive'),
-      }) && announced;
+        );
+      }
     }
 
     if (win?.over) {
@@ -2586,8 +2606,10 @@ export class GameManager {
     this.store.setTimer(gameId, 'day', new Date(morningFire).toISOString());
     this.onSchedule?.(guildId);
     const dawnWhen = when(morningFire);
+    const nightHeadline = `${this._ping('alive')}**Night ${nextNight} begins.**${dawnWhen ? ` Dawn breaks ${dawnWhen}.` : ''}`;
+    const nightProse = [noHangingFold, nightSummary].filter(Boolean).join('\n\n');
     const nightPosted = await this._sendStory(guildId, {
-      content: withNarration(`${this._ping('alive')}**Night ${nextNight} begins.**${dawnWhen ? ` Dawn breaks ${dawnWhen}.` : ''}`, nightSummary),
+      content: withNarration(nightHeadline, nightProse),
       allowedMentions: this._pingAllowed('alive'),
     });
     await this._postWolfDenNight(guildId, nextNight, wolfSummary || nightSummary);
@@ -3053,6 +3075,7 @@ export class GameManager {
     }
     await this._unpinSlot(guildId, 'poll');
     await this._unpinSlot(guildId, 'roles');
+    await this._unpinSlot(guildId, 'pack', 'wolf-den');
 
     // Closing epilogue for a game that actually ended by a win (never for
     // /game cancel or a lobby cancel). Silent post: it never pings and does not

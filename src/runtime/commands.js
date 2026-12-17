@@ -19,6 +19,7 @@ export function buildCommands() {
   const game = new SlashCommandBuilder()
     .setName('game')
     .setDescription('Create, start or cancel a Werewolf game')
+    .setDMPermission(false)
     .addSubcommand((s) => s.setName('create').setDescription('Open a lobby in this channel')
       .addStringOption((o) => o.setName('morning').setDescription('Morning Start, "HH:MM" ET').setRequired(false))
       .addStringOption((o) => o.setName('night').setDescription('Night Start, "HH:MM" ET').setRequired(false)))
@@ -33,6 +34,7 @@ export function buildCommands() {
   const phase = new SlashCommandBuilder()
     .setName('phase')
     .setDescription('Admin: force the current phase to resolve right now')
+    .setDMPermission(false)
     .addSubcommand((s) => s.setName('day').setDescription('Resolve the night immediately and open the day'))
     .addSubcommand((s) => s.setName('night').setDescription('Close the ballot immediately and start the night'));
 
@@ -40,7 +42,8 @@ export function buildCommands() {
   // discussion; this is the only thing that removes it.
   const close = new SlashCommandBuilder()
     .setName('close')
-    .setDescription('Admin: close #village-square after the post-game intermission');
+    .setDescription('Admin: close #village-square after the post-game intermission')
+    .setDMPermission(false);
 
   // One generic ability command. The autocomplete offers only the abilities the
   // caller's current role can use right now; the runtime re-validates every
@@ -48,6 +51,7 @@ export function buildCommands() {
   const act = new SlashCommandBuilder()
     .setName('act')
     .setDescription('Open your role action panel (or supply the options to submit directly)')
+    .setDMPermission(true)
     .addStringOption((o) => o.setName('ability').setDescription('Optional: pick a power to open its panel or submit').setRequired(false).setAutocomplete(true))
     .addUserOption((o) => o.setName('target').setDescription('Target player').setRequired(false))
     .addUserOption((o) => o.setName('target2').setDescription('Second target (Wolf Cub maul, Detective)').setRequired(false))
@@ -62,14 +66,15 @@ export function buildCommands() {
     phase,
     close,
     act,
-    new SlashCommandBuilder().setName('rumor').setDescription('Spread an anonymous rumor in the village')
+    new SlashCommandBuilder().setName('rumor').setDescription('Spread an anonymous rumor in the village').setDMPermission(true)
       .addStringOption((o) => o.setName('text').setDescription('What the village hears').setRequired(true).setMaxLength(500)),
-    new SlashCommandBuilder().setName('lastwords').setDescription('Dead players: leave a parting message')
+    new SlashCommandBuilder().setName('lastwords').setDescription('Dead players: leave a parting message').setDMPermission(true)
       .addStringOption((o) => o.setName('text').setDescription('Your last words').setRequired(true).setMaxLength(MAX_LAST_WORDS)),
-    new SlashCommandBuilder().setName('help').setDescription('Role compendium')
+    new SlashCommandBuilder().setName('help').setDescription('Role compendium').setDMPermission(true)
       .addStringOption((o) => o.setName('role').setDescription('Role to look up').setRequired(false).setAutocomplete(true)),
-    new SlashCommandBuilder().setName('myrole').setDescription('Privately show your role card'),
+    new SlashCommandBuilder().setName('myrole').setDescription('Privately show your role card').setDMPermission(true),
     new SlashCommandBuilder().setName('config').setDescription('Admin: game settings and narrator key')
+      .setDMPermission(false)
       .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
       .addSubcommand((s) => s.setName('show').setDescription('Show the current settings'))
       .addSubcommand((s) => s.setName('set').setDescription('Change one setting')

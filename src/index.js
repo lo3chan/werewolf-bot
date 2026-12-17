@@ -39,7 +39,7 @@ export function createClient() {
   return client;
 }
 
-// Wiring map (each module owned by a workstream):
+// Wiring map (each module owned by one workstream):
 //   WS-ENGINE    src/engine/{roles,resolver,wincheck,autobalance}.js  §4, §5.2, §8.1, §3.2
 //   WS-DISCORD   src/discord/{secrecy,permissions,polls,interactions}.js §1, §5.1
 //   WS-SCHED     src/scheduler/{phases,lifecycle}.js + src/store/db.js §2
@@ -191,6 +191,7 @@ async function main() {
       manager,
       io,
       log: console,
+      fallbackGuildId: guildId,
       onConfig: async (key) => {
         manager.apiKey = key;
         persistKey(cfg.dataDir, key);
@@ -221,6 +222,15 @@ async function main() {
         await guild.commands.set(commands);
         commandCount = commands.length;
         console.log(`[boot] registered ${commands.length} commands in guild ${cfg.guildId}`);
+        // Global copies carry dm_permission for player commands, so /myrole,
+        // /help, /act, /rumor and /lastwords also work from DMs. Guild-scoped
+        // copies still win inside the server for instant propagation.
+        try {
+          await client.application.commands.set(commands);
+          console.log(`[boot] registered ${commands.length} global commands for DMs`);
+        } catch (err) {
+          console.warn(`[boot] global DM command registration failed: ${err?.message ?? err}`);
+        }
 
         // Discord visibility layer, two halves:
         //   - admin commands: default_member_permissions=ManageGuild, applied at
