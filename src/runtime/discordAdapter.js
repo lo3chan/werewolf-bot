@@ -400,10 +400,20 @@ export function createDiscordAdapter({ client, guildId, log = console }) {
           // Public room: everyone on the server can read, only @Alive can write.
           const alive = await ensureRole('Alive');
           await existing.permissionOverwrites
-            .edit(g2.id, { ViewChannel: true, SendMessages: false }, { reason: 'Werewolf: #village-square public read-only on reuse' })
+            .edit(g2.id, {
+              ViewChannel: true,
+              SendMessages: false,
+              CreatePublicThreads: false,
+              CreatePrivateThreads: false,
+            }, { reason: 'Werewolf: #village-square public read-only on reuse (no user threads)' })
             .catch(() => {});
           await existing.permissionOverwrites
-            .edit(alive.id, { ViewChannel: true, SendMessages: true }, { reason: 'Werewolf: @Alive may write in #village-square' })
+            .edit(alive.id, {
+              ViewChannel: true,
+              SendMessages: true,
+              CreatePublicThreads: false,
+              CreatePrivateThreads: false,
+            }, { reason: 'Werewolf: @Alive may write in #village-square (no user threads)' })
             .catch(() => {});
         } else {
           await existing.permissionOverwrites
@@ -422,9 +432,25 @@ export function createDiscordAdapter({ client, guildId, log = console }) {
       const overwrites = isPublic
         ? [
             // Readable by the whole server, read-only for @everyone; @Alive
-            // (the players in the running game) talk here.
-            { id: g.id, allow: [PermissionFlagsBits.ViewChannel], deny: [PermissionFlagsBits.SendMessages] },
-            { id: (await ensureRole('Alive')).id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages] },
+            // (the players in the running game) talk here. Nobody may open
+            // threads in the village square: bot secret rooms live under it.
+            {
+              id: g.id,
+              allow: [PermissionFlagsBits.ViewChannel],
+              deny: [
+                PermissionFlagsBits.SendMessages,
+                PermissionFlagsBits.CreatePublicThreads,
+                PermissionFlagsBits.CreatePrivateThreads,
+              ],
+            },
+            {
+              id: (await ensureRole('Alive')).id,
+              allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages],
+              deny: [
+                PermissionFlagsBits.CreatePublicThreads,
+                PermissionFlagsBits.CreatePrivateThreads,
+              ],
+            },
           ]
         : [{ id: g.id, deny: [PermissionFlagsBits.ViewChannel] }];
       for (const d of deny) {
@@ -610,6 +636,33 @@ export function createDiscordAdapter({ client, guildId, log = console }) {
     },
 
     /**
+     * Overnight read-only lock for #village-square: @Alive keeps ViewChannel
+     * but its SendMessages allow is cleared (null) so the @everyone deny wins.
+     * Called with true at night start and false at dawn; intermission
+     * openVillage() is separate and unchanged. Best-effort: never throws.
+     */
+    async setVillageReadOnly(readOnly = true) {
+      try {
+        const ch = await requireChannel('io.setVillageReadOnly', 'village-square');
+        const g = await getGuild();
+        const alive = g.roles.cache.find((r) => r.name === 'Alive');
+        if (!alive) {
+          log.warn?.('[adapter] io.setVillageReadOnly: @Alive role not found - skipped');
+          return false;
+        }
+        await ch.permissionOverwrites.edit(
+          alive.id,
+          readOnly ? { ViewChannel: true, SendMessages: null } : { ViewChannel: true, SendMessages: true },
+          { reason: readOnly ? 'Werewolf: night - #village-square read-only' : 'Werewolf: day - #village-square open' },
+        );
+        return true;
+      } catch (err) {
+        log.warn?.(`[adapter] io.setVillageReadOnly(${readOnly}) failed: ${err?.message ?? err}`);
+        return false;
+      }
+    },
+
+    /**
      * §8.3 "Discord Rate Limits": starting a 20+ player game must not fire N
      * unthrottled role writes. Batched with exponential backoff on 429s.
      */
@@ -750,6 +803,22 @@ export function createDiscordAdapter({ client, guildId, log = console }) {
         });
         return true;
       } catch {
+        return false;
+      }
+    },
+
+    /** Best-effort delete of one message; false for unknown/already-deleted. */
+    async deleteMessage(channelName, messageId) {
+      try {
+        if (!messageId) return false;
+        const ch = await resolveTarget(channelName);
+        if (!ch) return false;
+        const msg = await ch.messages.fetch(messageId).catch(() => null);
+        if (!msg) return false;
+        await msg.delete();
+        return true;
+      } catch (err) {
+        log.warn?.(`[adapter] io.deleteMessage failed for ${messageId} in ${channelName}: ${err?.message ?? err}`);
         return false;
       }
     },

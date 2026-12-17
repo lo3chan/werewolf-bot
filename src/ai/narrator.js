@@ -29,6 +29,9 @@ export const GEMINI4_MODELS = [
 ];
 export const FLASH_DEFAULT = 'gemini-3.8-flash';
 export const FLASH_ALIAS = 'gemini-flash-latest';
+// Fast Flash-Lite/Preview models that stay responsive when the flagship Flash
+// endpoints are under high demand. Tried inside the Flash overflow tier.
+export const FLASH_LITE_DEFAULTS = ['gemini-3.1-flash-lite', 'gemini-3-flash-preview'];
 export const STATIC_MODEL = 'static-template';
 
 export const MODEL_TIERS = [
@@ -39,12 +42,28 @@ export const MODEL_TIERS = [
   { tier: 5, models: [STATIC_MODEL] },
 ];
 
-export const DEFAULT_TIMEOUT_MS = 15000;
+// Per-model cap. Measured live: Gemma 4 can answer in ~6s but a struggling
+// endpoint/tier tail can burn 15-23s before failing, and Flash answers in
+// ~3s. A 15s per-call cap let one slow Gemma eat the whole 25s waterfall, so
+// the late Gemini 4 / Flash tiers were never actually tried. 8s keeps every
+// tier reachable inside the total budget.
+export const DEFAULT_TIMEOUT_MS = 8000;
 
 // Total wall-clock budget for the whole waterfall. Per-call timeouts alone are
-// not enough: eight candidates x 15s would stall a phase transition for two
-// minutes, and §7.1 says a transition may never hang.
+// not enough: eight candidates x 8s would still stall a phase transition, and
+// §7.1 says a transition may never hang.
 export const DEFAULT_TOTAL_MS = 25000;
+
+// Discovery (listModels) is best-effort: live probe measured ~0.4s. Waiting 5s
+// for it starved the model waterfall.
+export const DISCOVERY_TIMEOUT_MS = 2000;
+
+// Reserve kept back for each candidate still waiting behind the current one,
+// so a slow tier cannot consume the entire total budget before Flash is tried.
+export const TIER_RESERVE_MS = 1500;
+// No single Gemma / Gemini 4 call may spend the whole budget: they get at
+// most this slice, so the Flash overflow tier always has time to answer.
+export const MAX_PRIMARY_SLICE_MS = 3000;
 
 const GEMMA_RE = /^gemma[-_]/i;
 const GEMINI4_RE = /^gemini-4[-_]/i;
@@ -161,6 +180,15 @@ export function buildSystemPrompt(theme = 'Gothic Village', kind = null, phase =
       PROMPT_FORMAT_TAIL,
     ].join(' ');
   }
+  if (kind === 'no-hanging') {
+    return [
+      base,
+      'Write a short atmospheric story line for a day when the village voted and nobody was hanged (under 120 words).',
+      'The square breathes again, mercy or indecision carried the vote, and the day ends without a death.',
+      'SPOILER RULES: Do NOT mention any player names, any roles, any death, or who voted for whom.',
+      PROMPT_FORMAT_TAIL,
+    ].join(' ');
+  }
   if (kind === 'night') {
     return [
       base,
@@ -198,9 +226,18 @@ export function buildRequestBody(model, systemText, userPayload) {
       contents: [{ role: 'user', parts: [{ text: prependInstructionsForGemma(systemText, payload) }] }],
     };
   }
+  // Non-Gemma models: cap the output (the prompt asks for <120 words) and
+  // disable thinking for Flash, which measured 2.6-3.6s vs 7-13s with default
+  // thinking. Gemma rejects thinkingConfig (HTTP 400 "Thinking budget is not
+  // supported for this model"), so it is never sent there.
+  const generationConfig = { maxOutputTokens: 400 };
+  if (FLASH_RE.test(model ?? '')) {
+    generationConfig.thinkingConfig = { thinkingBudget: 0 };
+  }
   return {
     systemInstruction: { role: 'system', parts: [{ text: String(systemText ?? '') }] },
     contents: [{ role: 'user', parts: [{ text: payload }] }],
+    generationConfig,
   };
 }
 
@@ -299,6 +336,18 @@ export function redactForAI(fullEvent = {}) {
   if (kind === 'night') {
     return { night: safeCount(src.night ?? src.nights ?? 0) };
   }
+  if (kind === 'no-hanging') {
+    // A no-hanging day carries no death and no role reveal: keep the six-key
+    // allowlist shape but never forward deaths/last words even if supplied.
+    return {
+      deceasedNames: [],
+      revealedRoles: [],
+      causes: [],
+      lastWords: [],
+      rumorCount: 0,
+      thwartedAttack: false,
+    };
+  }
   if (kind === 'game-end') {
     const outcome = GAME_END_OUTCOMES.includes(src.outcome) ? src.outcome : 'draw';
     const nights = safeCount(src.nights ?? src.night ?? 0);
@@ -394,6 +443,13 @@ export function renderStaticTemplate(redacted = {}, theme = 'Gothic Village') {
       return (
         `The village carries out the sentence. ${names}${roles} is hanged; ` +
         `the square falls still as the rope is drawn taut.${causes}${rumors}${thwarted}`
+      );
+    }
+    if (kind === 'no-hanging') {
+      return (
+        'The ballots are counted and the square breathes again: no rope is drawn, no name is called, ' +
+        'and mercy carries the day. The lanterns burn on, every door still stands open, and the village ' +
+        'keeps all of its own into the night.'
       );
     }
     if (kind === 'night') {
@@ -548,7 +604,14 @@ async function callModel(model, redacted, systemText, fetchImpl, apiKey, timeout
     }
     const data = await res.json();
     const first = data?.candidates?.[0];
-    const text = (first?.content?.parts ?? []).map((p) => p?.text ?? '').join('').trim();
+    // Gemma 4 returns a separate `thought: true` part before the answer.
+    // Joining it into the narration leaks chain-of-thought into the prose (and
+    // usually trips validateNarration). Keep only the actual answer parts.
+    const text = (first?.content?.parts ?? [])
+      .filter((p) => p && p.thought !== true)
+      .map((p) => p?.text ?? '')
+      .join('')
+      .trim();
     if (!text) {
       const err = new Error(`Model ${model} returned empty response`);
       err.status = 500;
@@ -596,11 +659,11 @@ export async function generateSummary(
   let discovered = [];
   if (typeof listModels === 'function') {
     try {
-      // Discovery must not hang either: 5s and give up.
+      // Discovery must not hang either: give up after DISCOVERY_TIMEOUT_MS.
       discovered = await Promise.race([
         listModels(),
         new Promise((resolve) => {
-          const t = setTimeout(() => resolve([]), 5000);
+          const t = setTimeout(() => resolve([]), DISCOVERY_TIMEOUT_MS);
           if (typeof t?.unref === 'function') t.unref();
         }),
       ]);
@@ -614,7 +677,7 @@ export async function generateSummary(
   const discoveredGemini4 = merged.filter((m) => GEMINI4_RE.test(m));
   const gemini4Chain = [...gemini4Head, ...discoveredGemini4.filter((m) => !gemini4Head.includes(m))];
   const discoveredFlash = merged.filter((m) => !GEMMA_RE.test(m) && !GEMINI4_RE.test(m) && FLASH_RE.test(m));
-  const flashHead = [FLASH_DEFAULT, FLASH_ALIAS].filter((m, i, arr) => arr.indexOf(m) === i);
+  const flashHead = [FLASH_DEFAULT, ...FLASH_LITE_DEFAULTS, FLASH_ALIAS].filter((m, i, arr) => arr.indexOf(m) === i);
   const flashChain = [...flashHead, ...discoveredFlash.filter((m) => !flashHead.includes(m))];
   const candidates = [...gemmaChain, ...gemini4Chain, ...flashChain];
 
@@ -622,15 +685,23 @@ export async function generateSummary(
   let lastError = null;
   const budget = Number.isFinite(totalMs) && totalMs > 0 ? totalMs : DEFAULT_TOTAL_MS;
   const deadline = Date.now() + budget;
-  for (const model of candidates) {
+  for (let i = 0; i < candidates.length; i += 1) {
+    const model = candidates[i];
     if (deadline - Date.now() < 500) {
       lastError = lastError ?? new Error(`Narration deadline reached after ${budget}ms`);
       break;
     }
     for (let attempt = 0; attempt < 2; attempt += 1) {
+      // Keep a reserve for every candidate still waiting behind this one, so
+      // a slow Gemma / Gemini 4 cannot consume the whole budget and starve
+      // the Flash tier. The current model always gets at least half of what
+      // remains.
+      const remaining = Math.max(0, deadline - Date.now());
+      const later = candidates.length - i - 1;
+      const reserve = Math.min(later * TIER_RESERVE_MS, Math.floor(remaining / 2));
+      const perModelCap = GEMMA_RE.test(model) || GEMINI4_RE.test(model) ? MAX_PRIMARY_SLICE_MS : timeoutMs;
+      const slice = Math.max(1, Math.min(timeoutMs, perModelCap, remaining - reserve));
       try {
-        // Never let one slow candidate eat the whole budget.
-        const slice = Math.max(1, Math.min(timeoutMs, deadline - Date.now()));
         const text = await callModel(model, redacted, systemText, fetchImpl, apiKey, slice);
         const verdict = validateNarration(text);
         if (!verdict.ok) {
@@ -655,12 +726,14 @@ export async function generateSummary(
         // NEVER hang or fail." A 4xx (bad key, bad request) is an API-call
         // failure like any other: record it and continue down the waterfall
         // to the static template instead of throwing out of generateSummary.
-        // 429/503 get ONE retry inside the same tier; a timeout (504) is never
-        // retried - the waterfall is the fallback. The error is preserved in
-        // `reason` so operators still see it.
+        // 429/503 get ONE retry inside the same tier, but only when enough of
+        // the total budget remains that the retry cannot starve later tiers;
+        // a timeout (504) is never retried - the waterfall is the fallback.
+        // The error is preserved in `reason` so operators still see it.
         lastError = err;
         const retryable = err?.status === 429 || err?.status === 503;
-        if (retryable && attempt === 0) continue;
+        const roomToRetry = deadline - Date.now() >= Math.min(timeoutMs, 2000);
+        if (retryable && attempt === 0 && roomToRetry) continue;
         break;
       }
     }

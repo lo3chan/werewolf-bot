@@ -99,8 +99,8 @@ describe('a doctor is told about the consecutive-heal rule at submit time', () =
 
     const res = await h.manager.submit({ guildId: GUILD, actorId: doc, ability: 'heal', targets: [target] });
     assert.equal(res.ok, false, 'the repeat is refused');
-    assert.match(res.content, /consecutive heals/i);
-    assert.match(res.content, /doctorRepeatHeal/);
+    assert.match(res.content, /guarded that player last night/i);
+    assert.doesNotMatch(res.content, /doctorRepeatHeal/);
   });
 
   it('accepts the repeat when doctorRepeatHeal is on, and a different target always', async () => {

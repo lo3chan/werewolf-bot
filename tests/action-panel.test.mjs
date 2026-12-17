@@ -366,7 +366,7 @@ describe('action panel review fixes', () => {
     assert.ok(res.panel, 'alive role with a blocked ability gets a disabled panel');
     assert.match(res.panel.content, /Action panel — Doctor/);
     assert.match(res.panel.content, /Not available right now:/);
-    assert.match(res.panel.content, /can only be used during the \*\*night\*\* phase/i);
+    assert.match(res.panel.content, /wait for nightfall to guard someone/i);
     assert.equal(res.panel.select, undefined);
     assert.equal(res.panel.buttons, undefined);
 

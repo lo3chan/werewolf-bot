@@ -9,6 +9,8 @@
 // Keeping the rendering free of Discord objects (plain payloads) is what lets
 // tests/dashboard code reuse it.
 
+import { nextPhaseTimes, when } from '../time/discordTime.js';
+
 export const MENU_SELECT_ID = 'cfgmenu:tab';
 export const MENU_BUTTON_PREFIX = 'cfg:';
 export const MENU_SETTING_PREFIX = 'cfgsel:';
@@ -20,7 +22,7 @@ export const TABS = ['Schedule', 'Voting', 'Rumor', 'Roles', 'Narrator'];
  * Each tab is a list of controls. `toggle` renders two buttons (on/off);
  * `enum` renders one button per allowed value (Discord caps a row at 5).
  */
-function tabControls(tab, s) {
+function tabControls(tab, s, nowMs = Date.now()) {
   const board = s.board ?? {};
   const schedule = board.schedule ?? {};
   const voting = board.voting ?? {};
@@ -29,11 +31,16 @@ function tabControls(tab, s) {
   const ai = board.ai ?? {};
 
   switch (tab) {
-    case 'Schedule':
+    case 'Schedule': {
+      const morningStart = schedule.morningStart ?? '08:00';
+      const nightStart = schedule.nightStart ?? '20:00';
+      const zone = schedule.timezone ?? 'America/New_York';
+      const nextTimes = nextPhaseTimes(nowMs, morningStart, nightStart, zone);
+      const nextSuffix = (ms) => (when(ms) ? ` - next ${when(ms)}` : '');
       return {
         lines: [
-          `Morning Start: **${schedule.morningStart ?? '08:00'} ET**`,
-          `Night Start: **${schedule.nightStart ?? '20:00'} ET**`,
+          `Morning Start: **${morningStart} ET**${nextSuffix(nextTimes.morningAt)}`,
+          `Night Start: **${nightStart} ET**${nextSuffix(nextTimes.nightAt)}`,
           `Dawn lockout: **${schedule.dawnLockoutMinutes ?? 30} min**`,
           `1-hour reminder ping: **${schedule.phaseLockReminder ? 'on' : 'off'}**`,
         ],
@@ -47,6 +54,7 @@ function tabControls(tab, s) {
           },
         ],
       };
+    }
     case 'Voting':
       return {
         lines: [
@@ -160,9 +168,9 @@ function tabControls(tab, s) {
 }
 
 /** Payload the adapter can send: one embed, one select row, toggle buttons. */
-export function buildMenuPayload(settings, tab = TABS[0]) {
+export function buildMenuPayload(settings, tab = TABS[0], nowMs = Date.now()) {
   const active = TABS.includes(tab) ? tab : TABS[0];
-  const { lines, controls, selects = [] } = tabControls(active, settings ?? {});
+  const { lines, controls, selects = [] } = tabControls(active, settings ?? {}, nowMs);
   const phase = settings?.phase ?? 'lobby';
   const locked = phase !== 'lobby';
 

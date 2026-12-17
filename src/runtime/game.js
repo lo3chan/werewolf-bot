@@ -48,11 +48,12 @@ import { ALIVE_ROLE, DEAD_ROLE, stripAlive_addDead } from '../discord/permission
 import { buildRoleCheckButton, sanitizeWolfRelay, pickDelayMs } from '../discord/interactions.js';
 import { getHelp } from '../social/help.js';
 import { roleBrief, teamLabel } from '../social/briefs.js';
-import { canSendRumor, stripPings } from '../social/rumor.js';
+import { canSendRumor, stripPings, rumorRejectionText } from '../social/rumor.js';
 import { setLastWords, getLastWords, clearLastWords, resolveDeathMessage, MAX_LAST_WORDS } from '../social/lastwords.js';
 import { sanitizePlayerText, sanitizeEcho } from '../social/safetext.js';
 import { validateSettings } from '../social/config.js';
 import { abilityForRole, buildActionPanel } from './actionPanel.js';
+import { rel, shortTime, when, nextPhaseTimes, nextMorningAndNight } from '../time/discordTime.js';
 
 // TASK B: never post a broken narration. The AI layer has its own retry gate,
 // but the runtime must not trust whatever comes back from it: prompt echoes,
@@ -126,13 +127,19 @@ function narrateTemplateContext(event) {
  * block is the part that is identical for all roles, and it carries the actual
  * clock anchors so nobody has to ask when the night ends.
  */
-export function howToPlay(settings = {}) {
+export function howToPlay(settings = {}, nowMs = Date.now()) {
   const morning = settings.morningStartET ?? '08:00';
   const night = settings.nightStartET ?? '20:00';
   const zone = settings.timezone ?? DEFAULT_ZONE;
+  const nextTimes = nextMorningAndNight(nowMs, morning, night, zone);
+  const clockTag = (ms) => {
+    const t = shortTime(ms);
+    const r = rel(ms);
+    return t && r ? ` (${t} · ${r})` : '';
+  };
   return [
     '**How to play**',
-    `- Two clocks drive the game: **Morning Start ${morning}** resolves the night, **Night Start ${night}** resolves the day (${zone}).`,
+    `- Two clocks drive the game: **Morning Start ${morning}**${clockTag(nextTimes.morningAt)} resolves the night, **Night Start ${night}**${clockTag(nextTimes.nightAt)} resolves the day (${zone}).`,
     '- **At night**, if you have a role command, run it with a target. Your choice locks at Morning Start, and picking again the same night replaces it.',
     '- **By day**, vote in the ballot posted in #village-square. The most-voted player is hanged when night falls; ties follow the admin tie-breaker (No Lynch by default).',
     '- **/myrole** re-sends this card privately. **/help role:<name>** explains any role; **/help** lists everything.',
@@ -196,6 +203,57 @@ export const ABILITY_BLURB = Object.freeze({
   assassinate: 'Kill a player instantly, any phase',
   douse: 'Douse a player to die with you',
 });
+
+/** Short player-facing names for abilities (never raw ids) in refusal copy. */
+const ABILITY_REFUSAL_NAME = Object.freeze({
+  maul: 'pack maul',
+  infect: 'infection',
+  frame: 'framing',
+  sniff: 'sniff',
+  haunt: 'haunting',
+  silence: 'silencing',
+  forge: 'forging',
+  eclipse: 'eclipse',
+  betray: 'betrayal',
+  inspect: 'inspection',
+  investigate: 'investigation',
+  heal: 'healing',
+  witch: 'potion',
+  trap: 'trapping',
+  revive: 'revival',
+  assassinate: 'assassination',
+  douse: 'dousing',
+});
+
+// Wrong-phase refusals in plain English with a little village flavour.
+const NIGHT_ONLY_REFUSAL = Object.freeze({
+  maul: 'The pack hunts at night — wait for nightfall to vote on a maul.',
+  infect: 'The infection spreads only in darkness — wait for nightfall to choose a victim.',
+  frame: 'Framing a player is night work — wait for nightfall.',
+  sniff: 'The wolf-seer sniffs the air at night — wait for nightfall.',
+  haunt: 'The nightmare only walks at night — wait for nightfall to haunt someone.',
+  silence: 'The silencer steals voices at night — wait for nightfall to silence someone.',
+  forge: 'Forging a reveal is night work — wait for nightfall.',
+  betray: 'The White Werewolf strikes in the dark — wait for nightfall.',
+  inspect: 'Your vision only clears at night — wait for nightfall to inspect someone.',
+  investigate: 'Answers only come after dark — wait for nightfall to investigate three players.',
+  heal: 'Your vigil is a night watch — wait for nightfall to guard someone.',
+  witch: "The witch's potions only work at night — wait for nightfall.",
+  trap: 'The trap can only be armed at night — wait for nightfall.',
+  revive: 'The dead return at night — wait for nightfall to revive someone.',
+});
+const DAY_ONLY_REFUSAL = Object.freeze({
+  eclipse: "The eclipse can only be called by daylight — wait for the day's vote.",
+});
+
+function phaseRefusalText(ability, spec) {
+  if (spec.phase === 'day') {
+    return DAY_ONLY_REFUSAL[ability] ?? 'That power only works by daylight — wait for the day and try again.';
+  }
+  return NIGHT_ONLY_REFUSAL[ability] ?? 'That power only works at night — wait for nightfall and try again.';
+}
+
+const ABILITY_NOUN = (ability) => ABILITY_REFUSAL_NAME[ability] ?? 'power';
 
 const ROLE_LABEL = (roleId) => getRole(roleId)?.name ?? roleId;
 // Player-facing one-line descriptions for the public pinned role-list post.
@@ -393,6 +451,15 @@ export function guardPhantoms(io) {
   });
 }
 
+/** Plain-English, lore-flavored reason a day ended without a hanging. */
+export function noHangingReasonText(reason) {
+  const key = String(reason ?? '');
+  if (key === 'no-kill') return 'The village chose mercy — nobody hangs.';
+  if (key === 'tie-no-lynch' || key === 'tie' || key === 'tie-random') return 'The vote split and nobody hangs.';
+  if (key === 'min-threshold') return 'Not enough voices called for a hanging.';
+  return 'The village lets the day pass without a hanging.';
+}
+
 export class GameManager {
   constructor({ store, io, clock = () => Date.now(), rng = Math.random, zone = DEFAULT_ZONE, log = console, setTimeoutFn = null, testMode = false } = {}) {
     if (!store) throw new Error('GameManager: store required');
@@ -418,6 +485,27 @@ export class GameManager {
   async attachIo(io) {
     if (!io) throw new Error('GameManager: attachIo requires an io adapter');
     this.io = this.testMode ? guardPhantoms(io) : io;
+    // Hydrate the state-role snowflakes even when attaching to an already
+    // running game (stack restart mid-game): otherwise _ping('alive') is empty
+    // because createGame() is the only other place these are resolved.
+    if (typeof this.io?.stateRoleIds === 'function') {
+      try {
+        this._roleIds = await this.io.stateRoleIds();
+        if (this._roleIds?.player) {
+          this._playerRoleId = this._roleIds.player;
+          this._playerRoleMention = `<@&${this._roleIds.player}>`;
+        }
+      } catch (err) {
+        this.log.warn?.(`[runtime] state roles unresolved on attach: ${err?.message ?? err}`);
+      }
+    } else if (!this._playerRoleId && typeof this.io?.ensurePlayerRole === 'function') {
+      try {
+        this._playerRoleId = await this.io.ensurePlayerRole();
+        this._playerRoleMention = `<@&${this._playerRoleId}>`;
+      } catch (err) {
+        this.log.warn?.(`[runtime] could not resolve @Werewolf Player on attach: ${err?.message ?? err}`);
+      }
+    }
     return this._bufferedIo.replay(this.io);
   }
 
@@ -676,7 +764,7 @@ export class GameManager {
     }
     const gameId = this.gameIdFor(guildId);
     if (this.store.getGame(gameId)) {
-      return { ok: false, content: 'A game already exists in this server. Use /game cancel first.' };
+      return { ok: false, content: 'A game already exists in this server — use `/game cancel` first if you want a fresh one.' };
     }
     const { lobby } = createLobby(adminId, settings);
     // §3.1: the admin menu board is schema-validated once, here, and every
@@ -695,7 +783,7 @@ export class GameManager {
       // (round-6 D3: /game create morning:25:00 crashed the first dawn).
       const first = err?.issues?.[0];
       const detail = first ? `${first.path?.join('.') ?? 'schedule'}: ${first.message}` : String(err?.message ?? err);
-      return { ok: false, content: `**Cannot create the game:** ${detail}` };
+      return { ok: false, content: `**Could not create the game:** ${detail}` };
     }
     const sched = scheduleFromBoard(board);
     this.store.createGame({
@@ -727,7 +815,17 @@ export class GameManager {
         title: 'Werewolf — Lobby',
         description: `Hosted by <@${adminId}>. Click **Join** to play!\nUse **Toggle Werewolf Player Role** to be pinged when future games start.`,
         fields: [{ name: 'Players', value: `<@${adminId}>`, inline: false }],
-        footer: { text: `Morning ${lobby.settings.morningStartET} ET · Night ${lobby.settings.nightStartET} ET` },
+        footer: {
+          text: (() => {
+            const t = nextPhaseTimes(this.clock(), lobby.settings.morningStartET, lobby.settings.nightStartET, this._zoneOf(lobby));
+            const fw = (ms) => {
+              const st = shortTime(ms);
+              const rl = rel(ms);
+              return st && rl ? ` (${st} · ${rl})` : '';
+            };
+            return `Morning ${lobby.settings.morningStartET} ET${fw(t.morningAt)} · Night ${lobby.settings.nightStartET} ET${fw(t.nightAt)}`;
+          })(),
+        },
       },
       allowedMentions: { parse: [], users: [adminId], roles: this._playerRoleId ? [this._playerRoleId] : [] },
       buttons: [
@@ -788,7 +886,7 @@ export class GameManager {
 
   async leave(guildId, userId) {
     const game = this._requireGame(guildId);
-    if (game.phase !== 'lobby') return { ok: false, content: 'You cannot leave mid-game.' };
+    if (game.phase !== 'lobby') return { ok: false, content: "You can't leave mid-game — ask an admin if you have to go." };
     this.store.removePlayer(this.gameIdFor(guildId), userId);
     const players = this._players(guildId).map((p) => p.userId);
     await this._refreshLobby(guildId, players);
@@ -821,7 +919,7 @@ export class GameManager {
   async _startLocked({ guildId, actorId, overrides = {} }) {
     const game = this._requireGame(guildId);
     const gameId = this.gameIdFor(guildId);
-    if (game.phase !== 'lobby') return { ok: false, content: `Cannot start: game is already in phase "${game.phase}".` };
+    if (game.phase !== 'lobby') return { ok: false, content: 'The game is already underway — you cannot start it again.' };
 
     // Preflight before touching Discord: a start that deals roles and then
     // fails on channel creation leaves a half-provisioned server and a game
@@ -982,7 +1080,7 @@ export class GameManager {
     for (const p of playerIds) {
       const roleId = rolesByUser[p];
       const delivered = await Promise.resolve(
-        this.io.dm(p, { content: this._roleCard(roleId, rolesByUser, game.settings) }),
+        this.io.dm(p, { content: this._roleCard(roleId, rolesByUser, game.settings, this.clock()) }),
       ).catch(() => false);
       if (!delivered) dmFailures.push(p);
     }
@@ -995,7 +1093,12 @@ export class GameManager {
     // the first transition re-entered night and the day phase never happened.
     const startPhase = next.phase === 'night' ? 'day' : 'night';
     this.store.markPhase(gameId, startPhase);
-    this._patchRun(guildId, { night: 1, channelIds, phaseStartedAtUTC: new Date(this.clock()).toISOString() });
+    this._patchRun(guildId, {
+      night: startPhase === 'night' ? 1 : 0,
+      channelIds,
+      phaseStartedAtUTC: new Date(this.clock()).toISOString(),
+    });
+    await this._setVillageReadOnly(startPhase === 'night');
     await this._postRoleList(guildId, playerIds.map((id) => rolesByUser[id]));
     // The kind IS the next phase: hardcoding 'day' here made an evening start arm
     // a 24-hour "day" and a zero-length night (review S8).
@@ -1003,23 +1106,29 @@ export class GameManager {
     this.onSchedule?.(guildId);
 
     const summary = await this._narrate(
-      { kind: 'game-start', night: 1, players: playerIds.length, deaths: [], phase: startPhase },
+      { kind: 'game-start', night: startPhase === 'night' ? 1 : 0, players: playerIds.length, deaths: [], phase: startPhase },
       guildId,
     );
+    const startNextAt = when(next.fireAt);
     await this._sendStory(guildId, {
       content: startPhase === 'day'
-        ? `**The village convenes.** ${playerIds.length} players. Ballots are open until Night Start.\n\n${summary}`
-        : `**Night 1 falls over the village.** ${playerIds.length} players. Wolves, choose your prey before morning.\n\n${summary}`,
+        ? `**The village convenes.** ${playerIds.length} players. Ballots are open until Night Start.${startNextAt ? ` Night falls ${startNextAt}.` : ''}\n\n${summary}`
+        : `**Night 1 falls over the village.** ${playerIds.length} players. Wolves, choose your prey before morning.${startNextAt ? ` Morning comes ${startNextAt}.` : ''}\n\n${summary}`,
       allowedMentions: { parse: [] },
     });
-    if (startPhase === 'day') await this._openVote(guildId).catch(() => {});
+    if (startPhase === 'day') {
+      await this._openVote(guildId).catch(() => {});
+    } else {
+      await this._postWolfDenNight(guildId, 1, summary);
+      await this._refreshPackVote(guildId).catch(() => {});
+    }
 
     const warn = dmFailures.length
       ? `\n\n_${dmFailures.length} player(s) could not be DM'd (DMs closed) — they must use /myrole to see their card._`
       : '';
     return {
       ok: true,
-      content: `Game started with ${playerIds.length} players. Night 1 begins.${warn}${adminWarning ? `\n${adminWarning}` : ''}`,
+      content: `Game started with ${playerIds.length} players. ${startPhase === 'night' ? 'Night 1' : 'Day 1'} begins.${warn}${adminWarning ? `\n${adminWarning}` : ''}`,
     };
   }
 
@@ -1065,14 +1174,14 @@ export class GameManager {
         const list = loose
           .map((id) => sanitizeEcho(displayNames[id] ?? `<@${id}>`, 80))
           .join(', ');
-        return { ok: false, content: `"${sanitizeEcho(text, 80)}" matches ${list}. Be more specific.` };
+        return { ok: false, content: `"${sanitizeEcho(text, 80)}" matches several players: ${list}. Be more specific.` };
       }
       return { ok: false, content: `Nobody in this game is called "${sanitizeEcho(text, 80)}" - try /myrole or check the spelling.` };
     }
     return { ok: true, targets: out };
   }
 
-  _roleCard(roleId, rolesByUser, settings = {}) {
+  _roleCard(roleId, rolesByUser, settings = {}, nowMs = null) {
     const base = String(roleId).split(':')[0];
     const role = getRole(base);
     const brief = roleBrief(base);
@@ -1095,7 +1204,7 @@ export class GameManager {
         : '**Your move:** no night action - make your case in the daily ballot.',
     );
     if (brief.command) lines.push('-# No member list to pick from? Type `player:<name>` instead of choosing.');
-    lines.push('', howToPlay(settings));
+    lines.push('', howToPlay(settings, nowMs ?? this.clock()));
     return lines.join('\n');
   }
 
@@ -1108,29 +1217,29 @@ export class GameManager {
   abilityRefusal(guildId, userId, ability) {
     const game = this._game(guildId);
     if (!game) return 'No game here yet — an admin must run /game create.';
-    if (game.phase === 'lobby') return 'The game has not started yet.';
-    if (game.phase === 'ended') return 'This game is over.';
+    if (game.phase === 'lobby') return 'The game has not started yet — the village is still gathering in the lobby.';
+    if (game.phase === 'ended') return 'This game is over — the story has already been told.';
     const me = this._player(guildId, userId);
-    if (!me) return 'You are not in this game.';
-    if (!me.alive) return 'The dead may not act.';
+    if (!me) return "You are not in this game — only this round's players may act.";
+    if (!me.alive) return 'You are dead — the dead may not act.';
     const spec = ABILITIES[ability];
-    if (!spec) return `Unknown ability "${ability}".`;
+    if (!spec) return `There is no such action as "${ability}" — check \`/act\` for what you can do.`;
     const role = String(me.role ?? '').split(':')[0];
     if (ability === 'maul') {
       if (!(isPackKiller(role) && (hasDenAccess(role) || role === 'collaborator'))) {
-        if (!isPackKiller(role)) return 'Only wolf-team killers may vote to maul.';
-        return 'You have no pack vote.';
+        if (!isPackKiller(role)) return "Only the wolf pack's killers may vote to maul.";
+        return "You have no say in the pack's kill.";
       }
     } else if (!Array.isArray(spec.roles) || !spec.roles.includes(role)) {
-      return `\`/act ability:${ability}\` belongs to a different role.`;
+      return 'That power belongs to another role — it is not yours to use.';
     }
     const phaseOk = spec.phase === 'any'
       || spec.phase === game.phase
       || (spec.allowDay === true && game.phase === 'day');
     if (!phaseOk) {
-      return `\`/act ability:${ability}\` can only be used during the **${spec.phase}** phase (it is currently ${game.phase}).`;
+      return phaseRefusalText(ability, spec);
     }
-    if (ability === 'silence' && me.silencedUntil) return 'You are silence-locked.';
+    if (ability === 'silence' && me.silencedUntil) return 'Your voice is still bound by the silencer.';
     const flags = game.settings.flags ?? {};
     const counts = flags.counts ?? {};
     const gameId = this.gameIdFor(guildId);
@@ -1138,12 +1247,12 @@ export class GameManager {
     const night = spec.allowDay === true && game.phase === 'day' ? runNight + 1 : runNight;
     if (spec.everyNights && !isBetrayNight(night)) {
       const next = Math.ceil((night + 1) / spec.everyNights) * spec.everyNights;
-      return `\`/act ability:${ability}\` may only be used on every third night (Nights 3, 6, 9...); it is night ${night}. The next betray night is Night ${next}.`;
+      return `The betraying strike only works on the third night (Nights 3, 6, 9...). Tonight is night ${night}. The next betray night is Night ${next}.`;
     }
     if (spec.cooldownNights) {
       const last = flags.lastUse?.[`${ability}:${userId}`];
       if (last && night !== last && night - last < spec.cooldownNights) {
-        return `\`/act ability:${ability}\` is on cooldown (usable every ${spec.cooldownNights} nights).`;
+        return `Your ${ABILITY_NOUN(ability)} is still spent — it can be used again once every ${spec.cooldownNights} nights.`;
       }
     }
     const limit = spec.oncePerGame
@@ -1151,7 +1260,7 @@ export class GameManager {
       : spec.maxPerGame ?? (spec.configKey ? Number(game.settings.config?.[spec.configKey] ?? 1) : null);
     const pending = this.store.getAction?.(gameId, night, ability, userId) ?? null;
     if (limit != null && !pending && (counts[`${ability}:${userId}`] ?? 0) >= limit) {
-      return `\`/act ability:${ability}\` has reached its limit (${limit}/game).`;
+      return `Your ${ABILITY_NOUN(ability)} has no uses left this game (${limit} per game).`;
     }
     return null;
   }
@@ -1185,18 +1294,18 @@ export class GameManager {
   /** Any ability submission. Returns ephemeral content for the router. */
   async submit({ guildId, actorId, ability, targets = [], targetNames = [], text = null, mode = null }) {
     // Test-mode phantoms are inert by construction: nothing may act for them.
-    if (isPhantomId(actorId)) return { ok: false, content: 'Phantoms take no actions.' };
+    if (isPhantomId(actorId)) return { ok: false, content: 'Phantoms are stand-ins and take no actions.' };
     const spec = ABILITIES[ability];
-    if (!spec) return { ok: false, content: `Unknown ability "${ability}".` };
+    if (!spec) return { ok: false, content: `There is no such action as "${ability}" — check \`/act\` for what you can do.` };
     const game = this._requireGame(guildId);
     const gameId = this.gameIdFor(guildId);
 
-    if (game.phase === 'lobby') return { ok: false, content: 'The game has not started yet.' };
-    if (game.phase === 'ended') return { ok: false, content: 'This game is over.' };
+    if (game.phase === 'lobby') return { ok: false, content: 'The game has not started yet — the village is still gathering in the lobby.' };
+    if (game.phase === 'ended') return { ok: false, content: 'This game is over — the story has already been told.' };
 
     const me = this._player(guildId, actorId);
-    if (!me) return { ok: false, content: 'You are not in this game.' };
-    if (!me.alive) return { ok: false, content: 'The dead may not act.' };
+    if (!me) return { ok: false, content: "You are not in this game — only this round's players may act." };
+    if (!me.alive) return { ok: false, content: 'You are dead — the dead may not act.' };
 
     // Phase gate (§5.1 day-only abilities, §8.2 instant abilities).
     const phaseOk = spec.phase === 'any'
@@ -1206,7 +1315,7 @@ export class GameManager {
       // and get cleared when the day ends.
       || (spec.allowDay === true && game.phase === 'day');
     if (!phaseOk) {
-      return { ok: false, content: `\`/act ability:${ability}\` can only be used during the **${spec.phase}** phase (it is currently ${game.phase}).` };
+      return { ok: false, content: phaseRefusalText(ability, spec) };
     }
     const flags = game.settings.flags ?? {};
     const counts = flags.counts ?? {};
@@ -1219,19 +1328,19 @@ export class GameManager {
     // Role gate.
     const role = String(me.role ?? '').split(':')[0];
     if (ability === 'maul') {
-      if (!isPackKiller(role)) return { ok: false, content: 'Only wolf-team killers may vote to maul.' };
-      if (!hasDenAccess(role) && role !== 'collaborator') return { ok: false, content: 'You have no pack vote.' };
+      if (!isPackKiller(role)) return { ok: false, content: "Only the wolf pack's killers may vote to maul." };
+      if (!hasDenAccess(role) && role !== 'collaborator') return { ok: false, content: "You have no say in the pack's kill." };
     } else if (!spec.roles.includes(role)) {
       // A spent one-shot can change the actor's role (§4.2 Assassin becomes a
       // Villager). Name the spent limit rather than "belongs to a different
       // role" so the refusal matches the role card's "(1/game)" promise.
       if (limit != null && (counts[`${ability}:${actorId}`] ?? 0) >= limit) {
-        return { ok: false, content: `\`/act ability:${ability}\` has reached its limit (${limit}/game).` };
+        return { ok: false, content: `Your ${ABILITY_NOUN(ability)} has no uses left this game (${limit} per game).` };
       }
-      return { ok: false, content: `\`/act ability:${ability}\` belongs to a different role.` };
+      return { ok: false, content: 'That power belongs to another role — it is not yours to use.' };
     }
     if (ability === 'silence' && me.silencedUntil) {
-      return { ok: false, content: 'You are silence-locked.' };
+      return { ok: false, content: 'Your voice is still bound by the silencer.' };
     }
     if (ability === 'forge' && !String(text ?? '').trim()) {
       return {
@@ -1249,18 +1358,18 @@ export class GameManager {
       // a cooldown violation. Without `night !== last` the second /haunt or
       // /silence was refused in 27% of fuzzed games (round-6 D2).
       if (last && night !== last && night - last < spec.cooldownNights) {
-        return { ok: false, content: `\`/act ability:${ability}\` is on cooldown (usable every ${spec.cooldownNights} nights).` };
+        return { ok: false, content: `Your ${ABILITY_NOUN(ability)} is still spent — it can be used again once every ${spec.cooldownNights} nights.` };
       }
     }
     // §8.3 "Duplicate Commands": a repeat the same night REPLACES the pending
     // choice, so it must not be refused by the per-game limit.
     const pending = this.store.getAction?.(gameId, night, ability, actorId) ?? null;
     if (limit != null && !pending && (counts[`${ability}:${actorId}`] ?? 0) >= limit) {
-      return { ok: false, content: `\`/act ability:${ability}\` has reached its limit (${limit}/game).` };
+      return { ok: false, content: `Your ${ABILITY_NOUN(ability)} has no uses left this game (${limit} per game).` };
     }
     if (spec.everyNights && !isBetrayNight(night)) {
       const next = Math.ceil((night + 1) / spec.everyNights) * spec.everyNights;
-      return { ok: false, content: `\`/act ability:${ability}\` may only be used on every third night (Nights 3, 6, 9...); it is night ${night}. The next betray night is Night ${next}.` };
+      return { ok: false, content: `The betraying strike only works on the third night (Nights 3, 6, 9...). Tonight is night ${night}. The next betray night is Night ${next}.` };
     }
     // Typed targets (`player:Bob`) are resolved here, not in the router: only
     // the runtime knows which players are in this game, and a DM has no member
@@ -1278,20 +1387,22 @@ export class GameManager {
       // §4.1 Wolf Cub: after the cub dies the pack mauls two targets next night.
       const twoAllowed = ability === 'maul' && Boolean(flags.cubBonusArmed);
       if (targets.length !== need && !(twoAllowed && targets.length === 2)) {
-        return { ok: false, content: `\`/act ability:${ability}\` needs ${need} target(s).` };
+        return { ok: false, content: need === 3
+        ? 'Pick exactly three living players for the investigation.'
+        : 'That action takes exactly one target — pick just one player.' };
       }
       const noKillTarget = ability === 'maul' && targets.some((t) => String(t) === KILL_NO_ONE_ID);
       if (noKillTarget && targets.length !== 1) {
-        return { ok: false, content: 'Kill No One must be your only maul choice.' };
+        return { ok: false, content: 'Choose **Kill No One** on its own — it cannot be combined with a target.' };
       }
       if (!noKillTarget) for (const t of targets) {
         const tp = this._player(guildId, t);
-        if (!tp) return { ok: false, content: `<@${t}> is not in this game.` };
-        if (t === actorId && ability !== 'trap') return { ok: false, content: 'You cannot target yourself.' };
-        if (spec.target === 'player' && !tp.alive) return { ok: false, content: `<@${t}> is dead.` };
-        if (spec.target === 'dead' && tp.alive) return { ok: false, content: `<@${t}> is still alive.` };
+        if (!tp) return { ok: false, content: `<@${t}> is not in this game — pick someone who is playing.` };
+        if (t === actorId && ability !== 'trap') return { ok: false, content: "You can't target yourself — pick someone else." };
+        if (spec.target === 'player' && !tp.alive) return { ok: false, content: `<@${t}> is dead — choose someone among the living.` };
+        if (spec.target === 'dead' && tp.alive) return { ok: false, content: `<@${t}> is still alive — the revival rite only reaches the dead.` };
       }
-      if (new Set(targets).size !== targets.length) return { ok: false, content: 'Targets must be distinct.' };
+      if (new Set(targets).size !== targets.length) return { ok: false, content: 'Pick different players — the same target cannot be chosen twice.' };
     }
 
     // The resolver ignores a consecutive heal on the same target unless
@@ -1302,8 +1413,7 @@ export class GameManager {
       if (lh && String(lh.actor) === String(actorId) && targets[0] && String(lh.target) === String(targets[0])) {
         return {
           ok: false,
-          content: 'You healed that player last night - consecutive heals on the same target are off '
-            + '(an admin can enable `doctorRepeatHeal`). Pick someone else.',
+          content: 'You guarded that player last night — the same guard cannot be held two nights running. Pick someone else.',
         };
       }
     }
@@ -1338,10 +1448,12 @@ export class GameManager {
     // a single night.
     const t0 = targets[0] ? `<@${targets[0]}>` : 'yourself';
     const tAll = targets.length ? targets.map((t) => `<@${t}>`).join(', ') : 'yourself';
+    const dawnRel = rel(this._phaseTimes(game).morningAt);
+    const byDawn = dawnRel ? ` (${dawnRel})` : '';
     const confirm = {
       maul: maulNoKill
-        ? 'Your vote is for Kill No One - nobody dies if the pack settles on that. You may change it until dawn.'
-        : `Your vote to maul ${tAll} is recorded. You may change it until dawn.`,
+        ? `Your vote is for Kill No One - nobody dies if the pack settles on that. You may change it until dawn${byDawn}.`
+        : `Your vote to maul ${tAll} is recorded. You may change it until dawn${byDawn}.`,
       infect: `You have infected ${t0}. They will turn at dawn.`,
       inspect: `Your reading on ${t0} is sealed. You will be told privately at dawn whether they are a wolf.`,
       sniff: `You sniffed ${t0}. The answer arrives privately at dawn.`,
@@ -1405,7 +1517,12 @@ export class GameManager {
       }
       const silent = pack.filter((p) => !actions.some((a) => String(a.actorId) === String(p.userId)));
       if (silent.length) lines.push(`Waiting on: ${silent.map((p) => nameOf(p.userId)).join(', ')}`);
-      lines.push('-# Locks at the dawn lockout. Running `/maul` again replaces your vote.');
+    }
+    if (game.phase === 'night') {
+      const lockMin = game.settings.dawnLockoutMin ?? 30;
+      const morningAt = this._phaseTimes(game).morningAt;
+      const lockWhen = morningAt != null ? when(morningAt - lockMin * 60000) : '';
+      lines.push(`-# ${lockWhen ? `Locks at ${lockWhen} (dawn lockout).` : 'Locks at the dawn lockout.'} Running \`/maul\` again replaces your vote.`);
     }
 
     const content = lines.join('\n').slice(0, 1900);
@@ -1480,7 +1597,7 @@ export class GameManager {
     }
     const game = this._game(guildId);
     if (!game) return { ok: false, content: 'No game in this server.' };
-    if (game.phase === 'lobby') return { ok: false, content: 'The game has not started - run `/game start` first.' };
+    if (game.phase === 'lobby') return { ok: false, content: 'The game has not started yet — run `/game start` first.' };
     if (game.phase === 'ended') return { ok: false, content: 'The game has already ended.' };
     if (game.phase === want) return { ok: false, content: `Already **${want}** - nothing to force.` };
 
@@ -1503,7 +1620,7 @@ export class GameManager {
     if (!existing) return { ok: false, content: 'No game in this server.' };
     const game = this._requireGame(guildId);
     const gameId = this.gameIdFor(guildId);
-    if (game.phase !== 'night') return { ok: false, content: `Not night (phase=${game.phase}).` };
+    if (game.phase !== 'night') return { ok: false, content: 'Not night — the village is not asleep, so there is no dawn to resolve.' };
 
     const night = this._run(game).night ?? 1;
     this.store.lockMaulAtDawn(gameId, night);
@@ -1580,8 +1697,9 @@ export class GameManager {
     }
     // A single failed message must never abort a resolved night: the state
     // transition is authoritative, the prose is not.
+    const dawnNextNight = when(this._phaseTimes(afterNarration).nightAt);
     await this._sendStory(guildId, {
-      content: `${this._ping('alive')}**Dawn breaks — Night ${night} end.**\n${summary}${out.deaths.length ? '' : '\n_Nobody died._'}`,
+      content: `${this._ping('alive')}**Dawn breaks — Night ${night} end.**${dawnNextNight ? ` Night falls ${dawnNextNight}.` : ''}\n${summary}${out.deaths.length ? '' : '\n_Nobody died._'}`,
       allowedMentions: this._pingAllowed('alive'),
     });
 
@@ -1625,6 +1743,7 @@ export class GameManager {
       : computeNextFire(next.fireAt + 1, game.settings.morningStartET, game.settings.nightStartET, this._zoneOf(game)).fireAt;
     this.store.setTimer(gameId, 'night', new Date(nightFire).toISOString());
     this.store.markPhase(gameId, 'day');
+    await this._setVillageReadOnly(false);
     // §5.1: the eclipse lasts until Night Start — clearing it only in
     // resolveDay left a stale true that doubled wolf weight the next day.
     this._patchRun(guildId, { night, dawnResolvedFor: night, eclipseActive: false });
@@ -1961,6 +2080,97 @@ export class GameManager {
     return game?.settings?.timezone ?? this.zone;
   }
 
+  /** Next Morning Start / Night Start instants for this game's schedule. */
+  _phaseTimes(game) {
+    const s = game?.settings ?? {};
+    return nextPhaseTimes(
+      this.clock(),
+      s.morningStartET ?? '08:00',
+      s.nightStartET ?? '20:00',
+      this._zoneOf(game),
+    );
+  }
+
+  /** Best-effort #village-square read-only lock during night (adapter opt-in). */
+  async _setVillageReadOnly(readOnly) {
+    if (typeof this.io?.setVillageReadOnly !== 'function') return false;
+    try {
+      await this.io.setVillageReadOnly(Boolean(readOnly));
+      return true;
+    } catch (err) {
+      this.log?.warn?.(`[runtime] village-square read-only ${readOnly ? 'lock' : 'unlock'} failed: ${err?.message ?? err}`);
+      return false;
+    }
+  }
+
+  /**
+   * Night-start ping + lore in #wolf-den. Pings the living wolf team only and
+   * limits allowedMentions to those user ids (no @everyone or role pings).
+   * `lore` is the night prose already generated for the public post.
+   */
+  async _postWolfDenNight(guildId, night, lore) {
+    try {
+      const game = this._game(guildId);
+      if (!game) return false;
+      const roleOf = (p) => String(p.role ?? '').split(':')[0];
+      const pack = this._players(guildId).filter((p) => p.alive && hasDenAccess(roleOf(p)));
+      const ids = pack.map((p) => p.userId).filter((id) => !isPhantomId(id));
+      if (!ids.length) return false;
+      const prose = String(lore ?? '').trim();
+      const mentions = ids.map((id) => `<@${id}>`).join(' ');
+      const content = `${mentions}\n**Wolf den — Night ${night}.**${prose ? `\n\n${prose}` : ''}`;
+      await this.io.send('wolf-den', {
+        content: content.slice(0, 2000),
+        allowedMentions: { parse: [], users: ids },
+      });
+      return true;
+    } catch (err) {
+      this.log?.warn?.(`[runtime] wolf-den night post failed: ${err?.message ?? err}`);
+      return false;
+    }
+  }
+
+  /**
+   * Night-time moderation of #village-square: delete any message posted while
+   * the village is asleep. A moderator who breaks the silence also gets a
+   * public quip that deletes itself after ~5 seconds.
+   */
+  async handleVillageNightMessage({ guildId, authorId, messageId, isMod = false } = {}) {
+    const game = this._game(guildId);
+    if (!game || game.phase !== 'night') return { deleted: 0, quip: 0 };
+    let deleted = 0;
+    try {
+      if (typeof this.io?.deleteMessage === 'function') {
+        const ok = await this.io.deleteMessage('village-square', messageId);
+        if (ok) deleted = 1;
+      }
+    } catch (err) {
+      this.log?.warn?.(`[runtime] night message delete failed: ${err?.message ?? err}`);
+    }
+    let quip = 0;
+    if (isMod) {
+      try {
+        const sent = await this.io.send('village-square', {
+          content: `<@${authorId}> shhh, people are sleeping. quit using your mod powers for evil`,
+          allowedMentions: { parse: [], users: [authorId] },
+        });
+        const quipId = typeof sent === 'string' ? sent : sent?.id;
+        if (quipId) {
+          quip = 1;
+          const timer = this.setTimeoutFn(() => {
+            try {
+              Promise.resolve(this.io.deleteMessage?.('village-square', quipId)).catch(() => {});
+            } catch { /* timer cleanup is best-effort */ }
+          }, 5000);
+          timer?.unref?.();
+        }
+      } catch (err) {
+        this.log?.warn?.(`[runtime] night mod quip failed: ${err?.message ?? err}`);
+      }
+    }
+    return { deleted, quip };
+  }
+
   _currentGameAnyPhase() {
     // Single-game deployments key by guild; the scheduler passes guildId, and
     // narrator theming only needs any live game's settings.
@@ -1970,9 +2180,10 @@ export class GameManager {
   // -------------------------------------------------------------------- day
 
   /** Content line for the day ballot: ping only on the initial post, never on edits. */
-  _ballotContent(withPing = false) {
+  _ballotContent(withPing = false, game = null) {
     const head = withPing ? this._ping('alive') : '';
-    return `${head}**Day \u2014 vote to hang.** Most votes wins: that player hangs, or nobody if **Kill No One** wins. Mayor's vote counts double.`;
+    const closeWhen = game ? when(this._phaseTimes(game).nightAt) : '';
+    return `${head}**Day \u2014 vote to hang.** Most votes wins: that player hangs, or nobody if **Kill No One** wins. Mayor's vote counts double.${closeWhen ? ` Voting closes ${closeWhen}.` : ''}`;
   }
 
   /**
@@ -2057,7 +2268,7 @@ export class GameManager {
       if (!freshRun.pollMessageId || String(freshRun.pollMessageId) !== wantId) return false;
       const view = this._hangingTally(guildId, game, { names });
       await this.io.editMessage(freshRun.pollChannelId ?? 'village-square', freshRun.pollMessageId, {
-        content: this._ballotContent(false),
+        content: this._ballotContent(false, game),
         allowedMentions: { parse: [] },
         embed: { title: view.title, description: view.description, fields: [] },
       });
@@ -2101,7 +2312,8 @@ export class GameManager {
     const openingRun = { ...this._run(game), pollVotes: {}, pollWeights: poll.weights };
     const openingView = this._hangingTally(guildId, game, { run: openingRun });
     const messageId = await this.io.send('village-square', {
-      content: this._ballotContent(true),
+      content: this._ballotContent(true, game),
+      allowedMentions: this._pingAllowed('alive'),
       ...(useSelect
         ? {
             select: {
@@ -2132,26 +2344,28 @@ export class GameManager {
   /** Button vote during the day. */
   async vote({ guildId, voterId, targetId, messageId = null }) {
     const game = this._requireGame(guildId);
-    if (game.phase !== 'day') return { ok: false, content: 'There is no vote open right now.' };
+    if (game.phase !== 'day') return { ok: false, content: 'There is no vote open right now — the hanging only happens by daylight.' };
     // A ballot belongs to one message: a leftover button from a previous game
     // or an earlier day (possible when a channel survived a failed delete) must
     // not be able to cast a vote in this one.
     const currentPoll = this._run(game).pollMessageId ?? null;
     if (messageId && currentPoll && String(messageId) !== String(currentPoll)) {
-      return { ok: false, content: 'That ballot has closed. Vote on the current ballot in #village-square.' };
+      return { ok: false, content: 'That ballot has closed — cast your vote on the current ballot in #village-square.' };
     }
     const voter = this._player(guildId, voterId);
-    if (!voter?.alive) return { ok: false, content: 'Only the living may vote.' };
+    if (!voter?.alive) return { ok: false, content: 'Only the living may vote — the dead have already had their say.' };
     // A vote must not elect a corpse (§8.2), but voting for yourself is legal:
     // players self-vote deliberately (to survive a tie, or to make a point) and
     // nothing in the resolver breaks when they do.
     const noKill = String(targetId) === KILL_NO_ONE_ID;
     const target = noKill ? null : this._player(guildId, targetId);
-    if (!noKill && !target) return { ok: false, content: 'That player is not in this game.' };
-    if (!noKill && !target.alive) return { ok: false, content: '<@' + targetId + '> is already dead.' };
+    if (!noKill && !target) return { ok: false, content: 'That player is not in this game — pick someone who is playing.' };
+    if (!noKill && !target.alive) return { ok: false, content: '<@' + targetId + '> is already dead — the vote cannot fall on them.' };
     const run = this._run(game);
     const current = run.pollVotes ?? {};
     const prior = current[voterId];
+    const nightRel = rel(this._phaseTimes(game).nightAt);
+    const byNight = nightRel ? ` (${nightRel})` : '';
     // Clicking your current vote target again withdraws the vote. Delete the
     // key rather than storing undefined so resolution and lifecycle cleanup
     // never see a ghost voter entry.
@@ -2160,12 +2374,12 @@ export class GameManager {
       delete votes[voterId];
       this._patchRun(guildId, { pollVotes: votes });
       await this._refreshHangingTally(guildId);
-      return { ok: true, content: `Vote withdrawn from ${noKill ? KILL_NO_ONE_LABEL : `<@${targetId}>`}. You may vote again until Night Start.` };
+      return { ok: true, content: `Vote withdrawn from ${noKill ? KILL_NO_ONE_LABEL : `<@${targetId}>`}. You may vote again until Night Start${byNight}.` };
     }
     const votes = { ...current, [voterId]: targetId };
     this._patchRun(guildId, { pollVotes: votes });
     await this._refreshHangingTally(guildId);
-    return { ok: true, content: `Vote recorded for ${noKill ? KILL_NO_ONE_LABEL : `<@${targetId}>`}. You may change it until Night Start.` };
+    return { ok: true, content: `Vote recorded for ${noKill ? KILL_NO_ONE_LABEL : `<@${targetId}>`}. You may change it until Night Start${byNight}.` };
   }
 
   /** Timer target: close the day poll, hang the plurality, open the night. */
@@ -2178,7 +2392,7 @@ export class GameManager {
     if (!existing) return { ok: false, content: 'No game in this server.' };
     const game = this._requireGame(guildId);
     const gameId = this.gameIdFor(guildId);
-    if (game.phase !== 'day') return { ok: false, content: `Not day (phase=${game.phase}).` };
+    if (game.phase !== 'day') return { ok: false, content: 'Not day — the village is not voting, so there is no day to close.' };
 
     const run = this._run(game);
     const weights = run.pollWeights ?? {};
@@ -2205,6 +2419,8 @@ export class GameManager {
     const aliveSnapshot = () =>
       this._players(guildId).map((p) => ({ id: p.userId, role: String(p.role).split(':')[0], alive: p.alive }));
     const tannerMode = game.settings.config?.tannerMode ?? 'instant';
+    const dayNextNight = when(this._phaseTimes(game).nightAt);
+    const nightFallLine = dayNextNight ? ` Night falls ${dayNextNight}.` : '';
 
     if (result.hangedId) {
       const hanged = this._player(guildId, result.hangedId);
@@ -2265,18 +2481,28 @@ export class GameManager {
       // only names the hanging, so the same text can never appear twice.
       announced = await this._sendStory(guildId, {
         content: withNarration(
-          `${this._ping('alive')}**The village hangs <@${result.hangedId}>.** They were **${shownRole}** (${getRole(roleId)?.team ?? 'unknown'} team).`,
+          `${this._ping('alive')}**The village hangs <@${result.hangedId}>.** They were **${shownRole}** (${getRole(roleId)?.team ?? 'unknown'} team).${nightFallLine}`,
           hangingSummary,
         ),
         allowedMentions: this._pingAllowed('alive'),
       }) && announced;
     } else {
       win = checkWin(aliveSnapshot(), { night, deaths: [], tannerMode });
+      let noHangingPending = null;
       if (!win?.over) {
         nightPending = this._narrate({ kind: 'night', night: nextNight }, guildId).catch(() => '');
+        noHangingPending = this._narrate({ kind: 'no-hanging', night: nextNight }, guildId).catch(() => '');
+      }
+      const noHangingSummary = noHangingPending ? await noHangingPending : '';
+      const freshDay = this._game(guildId);
+      if (!freshDay || freshDay.phase !== 'day') {
+        return { ok: false, content: 'The game ended while the day was resolving.' };
       }
       announced = await this._sendStory(guildId, {
-        content: `${this._ping('alive')}**No hanging today** (${result.reason}).`,
+        content: withNarration(
+          `${this._ping('alive')}**No hanging today** — ${noHangingReasonText(result.reason)}${nightFallLine}`,
+          noHangingSummary,
+        ),
         allowedMentions: this._pingAllowed('alive'),
       }) && announced;
     }
@@ -2313,14 +2539,18 @@ export class GameManager {
       return { ok: false, content: 'The game ended while the day was resolving.' };
     }
     this._patchRun(guildId, { night: nextNight, pollVotes: {}, eclipseActive: false, pollMessageId: null, packMessageId: null });
+    await this._setVillageReadOnly(true);
     const fire = computeNextFire(this.clock(), game.settings.morningStartET, game.settings.nightStartET, this._zoneOf(game));
     const morningFire = fire.phase === 'day' ? fire.fireAt : computeNextFire(fire.fireAt + 1, game.settings.morningStartET, game.settings.nightStartET, this._zoneOf(game)).fireAt;
     this.store.setTimer(gameId, 'day', new Date(morningFire).toISOString());
     this.onSchedule?.(guildId);
+    const dawnWhen = when(morningFire);
     const nightPosted = await this._sendStory(guildId, {
-      content: withNarration(`${this._ping('alive')}**Night ${nextNight} begins.**`, nightSummary),
+      content: withNarration(`${this._ping('alive')}**Night ${nextNight} begins.**${dawnWhen ? ` Dawn breaks ${dawnWhen}.` : ''}`, nightSummary),
       allowedMentions: this._pingAllowed('alive'),
     });
+    await this._postWolfDenNight(guildId, nextNight, nightSummary);
+    await this._refreshPackVote(guildId).catch(() => {});
     const dropped = !announced || !nightPosted;
     return {
       ok: true,
@@ -2456,7 +2686,7 @@ export class GameManager {
         && String(a.targetId) === String(actorId)
         && this._player(guildId, a.actorId)?.alive);
       if (hauntedBy) {
-        return { ok: false, content: 'You are haunted tonight - your strike does nothing (the charge is not spent).' };
+        return { ok: false, content: 'A nightmare has you in its grip tonight — your strike does nothing, and your blade is not spent.' };
       }
     }
     const res = await this.submit({ guildId, actorId, ability: 'assassinate', targets: [targetId] });
@@ -2525,7 +2755,7 @@ export class GameManager {
   /** §6 rumor — public post, pings stripped, author audited to admins only. */
   async rumor({ guildId, actorId, text }) {
     const me = this._player(guildId, actorId);
-    if (!me) return { ok: false, content: 'You are not in this game.' };
+    if (!me) return { ok: false, content: "You are not in this game — only this round's players may act." };
     // §3.1 rumor board + §6: the admin's limits are what the player is held to.
     const game = this._requireGame(guildId);
     const check = canSendRumor(
@@ -2536,7 +2766,7 @@ export class GameManager {
       },
       { ...(game.settings.rumorCfg ?? {}), phase: game.phase },
     );
-    if (!check.ok) return { ok: false, content: `Rumor rejected: ${check.reason}.` };
+    if (!check.ok) return { ok: false, content: rumorRejectionText(check.reason) };
     const clean = sanitizePlayerText(text, 500);
     const posted = await this._safeSend('village-square', {
       content: `_A rumor spreads through the village…_\n>>> ${clean}`,
@@ -2546,7 +2776,7 @@ export class GameManager {
       // No post, no consumed quota: the player can try again once the channel
       // is readable. There is no admin-audit channel (never provisioned), so
       // no audit line is pretended either.
-      return { ok: false, content: 'Rumor could not be posted — the village channel is unavailable. Your daily rumor was not used.' };
+      return { ok: false, content: 'Your whisper never reached the square — the village channel is unavailable. Your daily rumor was not used.' };
     }
     // §3.1 rumor.maxPerDay: canSendRumor reads `rumorsSentToday`, so the day's
     // count has to be written here. Nothing used to increment it, which made
@@ -2560,7 +2790,7 @@ export class GameManager {
   /** §6 last words — dead players, once. */
   async lastwords({ guildId, actorId, text }) {
     const me = this._player(guildId, actorId);
-    if (!me) return { ok: false, content: 'You are not in this game.' };
+    if (!me) return { ok: false, content: "You are not in this game — only this round's players may act." };
     // §6: "Players can set/edit their death message anytime while @Alive."
     // The old gate was inverted — it refused the living and accepted the dead,
     // so nothing was ever recorded by the time the announcement posted.
@@ -2613,7 +2843,7 @@ export class GameManager {
     try {
       next = validateSettings(apply(board, value));
     } catch (err) {
-      return { ok: false, content: `Rejected by the §3.1 schema: ${String(err?.message ?? err).slice(0, 300)}` };
+      return { ok: false, content: `That setting was rejected: ${String(err?.message ?? err).slice(0, 300)}` };
     }
     const sched = scheduleFromBoard(next);
     this.store.updateSettings(this.gameIdFor(guildId), {
@@ -2633,7 +2863,7 @@ export class GameManager {
     const me = this._player(guildId, userId);
     if (!me?.role) return { ok: false, content: 'You have no role yet (the game has not started).' };
     const rolesByUser = this._rolesByUserId(guildId);
-    const content = this._roleCard(me.role, rolesByUser, game.settings) + (me.alive ? '' : '\n\n_You are dead._');
+    const content = this._roleCard(me.role, rolesByUser, game.settings, this.clock()) + (me.alive ? '' : '\n\n_You are dead._');
 
     // TASK U1: attach the click-to-target action panel for this role. The card
     // text is untouched; the panel rides alongside it as payload components.

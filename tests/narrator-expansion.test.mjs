@@ -145,7 +145,7 @@ describe('hanging narration', () => {
     assert.ok(hanging, 'hanging post must exist');
     assert.match(
       hanging.content,
-      new RegExp(`^<@&a-role> \\*\\*The village hangs <@${victim}>\\.\\*\\* They were \\*\\*Villager\\*\\* \\([a-z]+ team\\)\\.\\n\\n`),
+      new RegExp(`^<@&a-role> \\*\\*The village hangs <@${victim}>\\.\\*\\* They were \\*\\*Villager\\*\\* \\([a-z]+ team\\)\\.(?: Night falls <t:\\d+:t> \\(<t:\\d+:R>\\)\\.)?\\n\\n`),
       'headline intact then exactly one blank line',
     );
     const prose = hanging.content.split('\n\n').slice(1).join('\n\n');
@@ -176,7 +176,7 @@ describe('hanging narration', () => {
 
     const hanging = publicSends(h.io).find((p) => p.content?.includes('**The village hangs'));
     assert.ok(hanging);
-    assert.match(hanging.content, new RegExp(`^<@&a-role> \\*\\*The village hangs <@${victim}>\\.\\*\\* They were \\*\\*Villager\\*\\* \\([a-z]+ team\\)\\.\\n\\n`));
+    assert.match(hanging.content, new RegExp(`^<@&a-role> \\*\\*The village hangs <@${victim}>\\.\\*\\* They were \\*\\*Villager\\*\\* \\([a-z]+ team\\)\\.(?: Night falls <t:\\d+:t> \\(<t:\\d+:R>\\)\\.)?\\n\\n`));
     const prose = hanging.content.split('\n\n').slice(1).join('\n\n');
     assert.ok(prose.length > 0, 'static prose present');
     assert.doesNotMatch(prose, /Dawn breaks|The fallen/i);
@@ -210,11 +210,12 @@ describe('nightfall narration', () => {
 
     const night = publicSends(h.io).find((p) => p.content?.includes('**Night 2 begins.**'));
     assert.ok(night, 'night post must exist');
-    assert.equal(
+    assert.match(
       night.content,
-      `<@&a-role> **Night 2 begins.**\n\n${GOOD.night}`,
-      'headline then exactly one blank line then narration',
+      /^<@&a-role> \*\*Night 2 begins\.\*\* Dawn breaks <t:\d+:t> \(<t:\d+:R>\)\.\n\n/,
+      'headline with dawn timestamp then exactly one blank line then narration',
     );
+    assert.equal(night.content.split('\n\n').slice(1).join('\n\n'), GOOD.night);
     assert.deepEqual(night.allowedMentions, ALLOW);
     const nightEvent = h.events.find((e) => e.kind === 'night');
     assert.deepEqual(nightEvent, { kind: 'night', night: 2 });
@@ -227,8 +228,8 @@ describe('nightfall narration', () => {
     assert.equal(res.ok, true, res.content);
 
     const none = publicSends(h.io).find((p) => p.content?.includes('**No hanging today**'));
-    assert.ok(none, 'no-hanging post is unchanged/static');
-    assert.ok(!none.content.includes('\n\n'), 'no-hanging stays static without narration');
+    assert.ok(none, 'no-hanging post exists');
+    assert.ok(none.content.includes('\n\n'), 'no-hanging post carries narration prose');
     const night = publicSends(h.io).find((p) => p.content?.includes('**Night 2 begins.**'));
     assert.ok(night);
     const prose = night.content.split('\n\n').slice(1).join('\n\n');

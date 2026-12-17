@@ -21,6 +21,7 @@ import { sanitizeEcho } from '../social/safetext.js';
 import { isPackKiller, hasDenAccess } from '../engine/roles.js';
 import { buildActionPanel, parseActionComponent, abilityForRole } from './actionPanel.js';
 import { KILL_NO_ONE_ID } from '../discord/polls.js';
+import { nextPhaseTimes, when } from '../time/discordTime.js';
 
 // --- failure surface ------------------------------------------------------
 // Any handler throw lands in the `handle` catch below. Known failure classes
@@ -84,7 +85,7 @@ export function describeRouterError(err, { ref = null } = {}) {
   const tag = ref ? ` (ref: ${ref})` : '';
   const c = classifyRouterError(err);
   if (c.kind === 'channel-gone') {
-    return `The game's channels are gone — run \`/game cancel\` and start again.${tag}`;
+    return `The village has been swept away — its channels are gone. Run \`/game cancel\` and start again.${tag}`;
   }
   if (c.kind === 'missing-permission') {
     return `The bot is missing the **${c.permission}** permission. Grant it to the bot's role in **Server Settings → Roles** (or **Channel Settings → Permissions** for this channel), then try again.${tag}`;
@@ -93,7 +94,9 @@ export function describeRouterError(err, { ref = null } = {}) {
     return `No game is running in this server — run \`/game create\` first.${tag}`;
   }
   if (c.kind === 'wrong-phase') {
-    return `That can't be done in the current phase${c.detail ? ` (${c.detail})` : ''}. Wait for the next phase, or check \`/game menu\`.${tag}`;
+    const phaseHint = /night/i.test(String(c.detail ?? '')) ? 'nightfall'
+      : /day/i.test(String(c.detail ?? '')) ? 'daylight' : 'the next phase';
+    return `That can't be done in the current phase — wait for ${phaseHint}, or check \`/game menu\`.${tag}`;
   }
   return `Something went wrong on my side. Try again; if it keeps happening, give an admin this reference: \`${ref ?? 'unknown'}\`.`;
 }
@@ -322,7 +325,7 @@ export function createRouter({ manager, io, log = console, isAdmin = null, onCon
     const refusal = rawAbilityRefusal(guildId, userId, ability);
     if (!refusal) return null;
     if (typeof manager.abilityRefusal === 'function'
-      && /belongs to a different role|Only wolf-team killers|You have no pack vote/.test(refusal)) {
+      && /belongs to another role|wolf pack's killers|no say in the pack/i.test(refusal)) {
       return 'That action is not yours.';
     }
     return refusal;
@@ -379,13 +382,13 @@ export function createRouter({ manager, io, log = console, isAdmin = null, onCon
   async function openActPanel(interaction, { guildId, userId }, requestedAbility = null, mode = null) {
     const game = manager._game?.(guildId);
     if (!game) return ephemeral(interaction, 'No game here yet — an admin must run /game create.');
-    if (game.phase === 'lobby') return ephemeral(interaction, 'The game has not started yet.');
-    if (game.phase === 'ended') return ephemeral(interaction, 'This game is over.');
+    if (game.phase === 'lobby') return ephemeral(interaction, 'The game has not started yet — the village is still gathering in the lobby.');
+    if (game.phase === 'ended') return ephemeral(interaction, 'This game is over — the story has already been told.');
     const me = manager._player?.(guildId, userId);
-    if (!me) return ephemeral(interaction, 'You are not in this game.');
-    if (!me.alive) return ephemeral(interaction, 'The dead may not act.');
+    if (!me) return ephemeral(interaction, "You are not in this game — only this round's players may act.");
+    if (!me.alive) return ephemeral(interaction, 'You are dead — the dead may not act.');
     if (requestedAbility) {
-      if (!ABILITIES[requestedAbility]) return ephemeral(interaction, `Unknown ability "${requestedAbility}".`);
+      if (!ABILITIES[requestedAbility]) return ephemeral(interaction, `There is no such action as "${requestedAbility}" — check \`/act\` for what you can do.`);
       const refusal = rawAbilityRefusal(guildId, userId, requestedAbility);
       if (refusal) return ephemeral(interaction, refusal);
     } else {
@@ -397,7 +400,7 @@ export function createRouter({ manager, io, log = console, isAdmin = null, onCon
       }
     }
     const panel = await buildPanelFor(guildId, userId, requestedAbility ? { ability: requestedAbility, mode } : {});
-    if (!panel) return ephemeral(interaction, 'You are not in this game.');
+    if (!panel) return ephemeral(interaction, "You are not in this game — only this round's players may act.");
     return sendPanel(interaction, panel, '');
   }
 
@@ -649,7 +652,7 @@ export function createRouter({ manager, io, log = console, isAdmin = null, onCon
         if (hasSelection) return ephemeral(interaction, 'Pick an ability, or run `/act` with no options to open your action panel.');
         return openActPanel(interaction, { guildId, userId }, null, mode);
       }
-      if (!ABILITIES[ability]) return ephemeral(interaction, `Unknown ability "${ability}".`);
+      if (!ABILITIES[ability]) return ephemeral(interaction, `There is no such action as "${ability}" — check \`/act\` for what you can do.`);
       if (ability === 'forge' && text && !hasTarget) return ephemeral(interaction, forgeHelp);
       if (!hasSelection) {
         const spec = ABILITIES[ability];
@@ -687,14 +690,25 @@ export function createRouter({ manager, io, log = console, isAdmin = null, onCon
     return ephemeral(interaction, `\`/${name}\` is not wired yet.`);
   }
 
-  async function showConfig(guildId) {
+  async function showConfig(guildId, nowMs = Date.now()) {
     const game = manager._game(guildId);
-    if (!game) return 'No game in this server. Defaults: Morning 08:00 ET, Night 20:00 ET, dawn lockout 30 min.';
+    if (!game) {
+      const def = nextPhaseTimes(nowMs, '08:00', '20:00', 'America/New_York');
+      const suffix = (ms) => (when(ms) ? ` - next ${when(ms)}` : '');
+      return (
+        'No game in this server. Defaults: ' +
+        `Morning 08:00 ET${suffix(def.morningAt)}, ` +
+        `Night 20:00 ET${suffix(def.nightAt)}, ` +
+        'dawn lockout 30 min.'
+      );
+    }
     const s = game.settings;
+    const nextTimes = nextPhaseTimes(nowMs, s.morningStartET ?? '08:00', s.nightStartET ?? '20:00', s.timezone ?? 'America/New_York');
+    const nextSuffix = (ms) => (when(ms) ? ` - next ${when(ms)}` : '');
     return [
       `**Werewolf settings** (phase: ${game.phase})`,
-      `Morning Start: \`${s.morningStartET}\` ET`,
-      `Night Start: \`${s.nightStartET}\` ET`,
+      `Morning Start: \`${s.morningStartET}\` ET${nextSuffix(nextTimes.morningAt)}`,
+      `Night Start: \`${s.nightStartET}\` ET${nextSuffix(nextTimes.nightAt)}`,
       `Dawn lockout: \`${s.dawnLockoutMin}\` min`,
       `Theme: \`${s.theme ?? 'Gothic Village'}\``,
       `Narrator key: \`${process.env.GEMINI_API_KEY ? 'set via env' : 'not set (static template tier)'}\``,

@@ -197,7 +197,7 @@ describe('router failure classes are actionable', () => {
     const content = textOf(i.calls);
     assert.match(content, /current phase/);
     assert.match(content, /night/);
-    assert.match(content, /Wait for the next phase/);
+    assert.match(content, /wait for nightfall/);
     assert.doesNotMatch(content, /Something went wrong/);
   });
 });

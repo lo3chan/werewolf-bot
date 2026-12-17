@@ -102,7 +102,7 @@ describe('lifetime limits: one-per-game / charged abilities', () => {
     setNight(h, 2);
     const second = await submit(h, alpha, 'infect', [v[0]]);
     assert.equal(second.ok, false);
-    assert.match(second.content, /has reached its limit \(1\/game\)/);
+    assert.match(second.content, /has no uses left this game \(1 per game\)/);
   });
 
   it('/forge allows 2 per game and the same-night repeat does not burn a charge', async () => {
@@ -125,7 +125,7 @@ describe('lifetime limits: one-per-game / charged abilities', () => {
     setNight(h, 3);
     const third = await submit(h, forger, 'forge', [targets[3]], { text: 'Mayor' });
     assert.equal(third.ok, false);
-    assert.match(third.content, /has reached its limit \(2\/game\)/);
+    assert.match(third.content, /has no uses left this game \(2 per game\)/);
   });
 
   it('/eclipse is once per game, day-only, and a same-day repeat replaces', async () => {
@@ -143,7 +143,7 @@ describe('lifetime limits: one-per-game / charged abilities', () => {
     setNight(h, 2, 'day');
     const second = await h.manager.eclipse({ guildId: GUILD, actorId: shadow });
     assert.equal(second.ok, false);
-    assert.match(second.content, /has reached its limit \(1\/game\)/);
+    assert.match(second.content, /has no uses left this game \(1 per game\)/);
   });
 
   it('/witch spends ONE potion per game (save or kill) and refuses the second', async () => {
@@ -162,7 +162,7 @@ describe('lifetime limits: one-per-game / charged abilities', () => {
     setNight(h, 2);
     const second = await submit(h, witch, 'witch', [v[2]], { mode: 'kill' });
     assert.equal(second.ok, false);
-    assert.match(second.content, /has reached its limit \(1\/game\)/);
+    assert.match(second.content, /has no uses left this game \(1 per game\)/);
   });
 
   it('resolver-side witch accounting: second potion is ignored with a named limit', () => {
@@ -202,7 +202,7 @@ describe('lifetime limits: one-per-game / charged abilities', () => {
     setNight(h, 2);
     const second = await submit(h, trapper, 'trap', []);
     assert.equal(second.ok, false);
-    assert.match(second.content, /has reached its limit \(1\/game\)/);
+    assert.match(second.content, /has no uses left this game \(1 per game\)/);
 
     // trapperCharges: 2 allows a second night and refuses the third.
     const h2 = await startGame(['trapper', 'wolf', 'seer', 'villager', 'villager', 'villager'], {
@@ -216,7 +216,7 @@ describe('lifetime limits: one-per-game / charged abilities', () => {
     setNight(h2, 3);
     const third = await submit(h2, t2, 'trap', []);
     assert.equal(third.ok, false);
-    assert.match(third.content, /has reached its limit \(2\/game\)/);
+    assert.match(third.content, /has no uses left this game \(2 per game\)/);
 
     // trapperCharges: 0 refuses the first use.
     const h3 = await startGame(['trapper', 'wolf', 'seer', 'villager', 'villager', 'villager'], {
@@ -226,7 +226,7 @@ describe('lifetime limits: one-per-game / charged abilities', () => {
     setNight(h3, 1);
     const none = await submit(h3, t3, 'trap', []);
     assert.equal(none.ok, false);
-    assert.match(none.content, /has reached its limit \(0\/game\)/);
+    assert.match(none.content, /has no uses left this game \(0 per game\)/);
   });
 
   it('/revive is once per game and repeats the same night without burning the charge', async () => {
@@ -247,7 +247,7 @@ describe('lifetime limits: one-per-game / charged abilities', () => {
     setNight(h, 2);
     const second = await submit(h, shaman, 'revive', [alive[0]]);
     assert.equal(second.ok, false);
-    assert.match(second.content, /has reached its limit \(1\/game\)/);
+    assert.match(second.content, /has no uses left this game \(1 per game\)/);
   });
 
   it('/assassinate is once per game, turns the Assassin into a Villager, and the second refusal names the limit', async () => {
@@ -263,7 +263,7 @@ describe('lifetime limits: one-per-game / charged abilities', () => {
 
     const second = await submit(h, assassin, 'assassinate', [targets[1]]);
     assert.equal(second.ok, false);
-    assert.match(second.content, /has reached its limit \(1\/game\)/, 'spent blade names the limit, not "different role"');
+    assert.match(second.content, /has no uses left this game \(1 per game\)/, 'spent blade names the limit, not "different role"');
   });
 
   it('a new game starts with a clean ledger', async () => {
@@ -309,7 +309,7 @@ describe('lifetime limits: cooldowns', () => {
     setNight(h, 2);
     const blocked = await submit(h, haunter, 'haunt', [targets[2]]);
     assert.equal(blocked.ok, false);
-    assert.match(blocked.content, /on cooldown \(usable every 2 nights\)/);
+    assert.match(blocked.content, /still spent — it can be used again once every 2 nights/);
 
     setNight(h, 3);
     const allowed = await submit(h, haunter, 'haunt', [targets[0]]);
@@ -332,7 +332,7 @@ describe('lifetime limits: cooldowns', () => {
       setNight(h, n);
       const blocked = await submit(h, silencer, 'silence', [targets[0]]);
       assert.equal(blocked.ok, false, `night ${n} is inside the 2-night cooldown`);
-      assert.match(blocked.content, /on cooldown \(usable every 3 nights\)/);
+      assert.match(blocked.content, /still spent — it can be used again once every 3 nights/);
     }
 
     setNight(h, 4);
@@ -366,7 +366,7 @@ describe('lifetime limits: per-night rules', () => {
     setNight(h, 1);
     const n1 = await submit(h, white, 'betray', [targets[0]]);
     assert.equal(n1.ok, false);
-    assert.match(n1.content, /may only be used on every third night \(Nights 3, 6, 9\.\.\.\); it is night 1\. The next betray night is Night 3\./);
+    assert.match(n1.content, /The betraying strike only works on the third night \(Nights 3, 6, 9\.\.\.\)\. Tonight is night 1\. The next betray night is Night 3\./);
 
     setNight(h, 2);
     const n2 = await submit(h, white, 'betray', [targets[0]]);
@@ -464,11 +464,11 @@ describe('lifetime limits: per-night rules', () => {
     setNight(h, 1);
     const short = await submit(h, det, 'investigate', [t[0], t[1]]);
     assert.equal(short.ok, false);
-    assert.match(short.content, /needs 3 target\(s\)/);
+    assert.match(short.content, /Pick exactly three living players for the investigation/);
 
     const dup = await submit(h, det, 'investigate', [t[0], t[1], t[0]]);
     assert.equal(dup.ok, false);
-    assert.match(dup.content, /Targets must be distinct/);
+    assert.match(dup.content, /Pick different players/);
 
     const ok = await submit(h, det, 'investigate', [t[0], t[1], t[2]]);
     assert.equal(ok.ok, true, ok.content);
@@ -556,7 +556,7 @@ describe('lifetime limits: per-night rules', () => {
 
     const two = await submit(h, wolf, 'maul', [targets[0], targets[1]]);
     assert.equal(two.ok, false);
-    assert.match(two.content, /needs 1 target\(s\)/);
+    assert.match(two.content, /takes exactly one target/);
 
     h.manager._patchFlags(GUILD, { cubBonusArmed: true });
     const bonus = await submit(h, wolf, 'maul', [targets[0], targets[1]]);

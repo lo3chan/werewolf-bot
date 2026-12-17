@@ -54,8 +54,9 @@ async function game(roles = ['wolf', 'wolf-cub', 'seer', 'doctor', 'villager']) 
   store.markPhase(`guild:${GUILD}`, 'night');
   const players = store.getPlayers(`guild:${GUILD}`);
   const withRole = (id) => players.find((p) => String(p.role).split(':')[0] === id)?.userId;
-  const packVote = () => io.calls.sends.filter((s) => s.target === 'wolf-den');
-  return { store, io, manager, withRole, packVote };
+  const packVote = () => io.calls.sends.filter((s) => s.target === 'wolf-den' && /Pack vote - Night/.test(String(s.payload.content ?? '')));
+  const packEdits = () => io.calls.edits.filter((e) => e.target === 'wolf-den' && /Pack vote - Night/.test(String(e.payload.content ?? '')));
+  return { store, io, manager, withRole, packVote, packEdits };
 }
 
 describe('pack vote in #wolf-den', () => {
@@ -70,8 +71,11 @@ describe('pack vote in #wolf-den', () => {
     assert.equal(res.ok, true, res.content);
 
     const posts = h.packVote();
-    assert.equal(posts.length, 1, 'exactly one pack message');
-    const text = posts[0].payload.content;
+    assert.equal(posts.length, 1, 'exactly one pack message (opened at night start)');
+    assert.match(posts[0].payload.content, /No vote yet/, 'night start opened the pack poll');
+    const edits = h.packEdits();
+    assert.equal(edits.length, 1, 'the first vote edits the night-start pack message');
+    const text = edits.at(-1).payload.content;
     assert.match(text, /Pack vote - Night 1/);
     assert.match(text, new RegExp(`Player ${wolf.slice(1)} -> Player ${victim.slice(1)}`));
     assert.match(text, /Tally:/);
@@ -96,8 +100,8 @@ describe('pack vote in #wolf-den', () => {
     assert.equal(again.ok, true, again.content);
     assert.match(again.content, /replaced your earlier choice/);
     assert.equal(h.packVote().length, 1, 'still one pack message');
-    const edits = h.io.calls.edits.filter((e) => e.target === 'wolf-den');
-    assert.equal(edits.length, 2, 'each later vote edits the message');
+    const edits = h.packEdits();
+    assert.equal(edits.length, 3, 'each vote after night start edits the message');
     const finalText = edits.at(-1).payload.content;
     assert.match(finalText, /Tally:\*\* Player \d+ 2/, 'two votes now stack on the victim');
     assert.ok(!/Waiting on/.test(finalText), 'nobody is silent any more');
@@ -112,13 +116,13 @@ describe('pack vote in #wolf-den', () => {
 
     // Alpha infection reads as an infection, not a maul.
     await h.manager.submit({ guildId: GUILD, actorId: alpha, ability: 'infect', targets: [victim] });
-    assert.match(h.io.calls.sends.at(-1).payload.content, /infects/);
+    assert.match(h.packEdits().at(-1).payload.content, /infects/);
 
     // Cub bonus: two targets in one pack vote.
     h.manager._patchFlags(GUILD, { cubBonusArmed: true });
     const res = await h.manager.submit({ guildId: GUILD, actorId: cub, ability: 'maul', targets: [victim, other] });
     assert.equal(res.ok, true, res.content);
-    const edited = h.io.calls.edits.filter((e) => e.target === 'wolf-den').at(-1).payload.content;
+    const edited = h.packEdits().at(-1).payload.content;
     assert.match(edited, /Player \d+ \+ Player \d+/, 'both victims are shown');
   });
 
@@ -127,9 +131,10 @@ describe('pack vote in #wolf-den', () => {
     const h = await game(['wolf', 'wolf-cub', 'seer', 'doctor', 'villager', 'villager']);
     const wolf = h.withRole('wolf');
     const victim = h.withRole('villager');
-    await h.manager.submit({ guildId: GUILD, actorId: wolf, ability: 'maul', targets: [victim] });
-    assert.equal(h.packVote().length, 1);
+    assert.equal(h.packVote().length, 1, 'night start posts the pack poll');
     const firstPackMessage = h.manager._run(h.manager._game(GUILD)).packMessageId;
+    await h.manager.submit({ guildId: GUILD, actorId: wolf, ability: 'maul', targets: [victim] });
+    assert.equal(h.packVote().length, 1, 'a vote edits the existing poll');
     assert.ok(firstPackMessage, 'the tally message id is stored');
 
     await h.manager.resolveDawn(GUILD);
@@ -138,12 +143,15 @@ describe('pack vote in #wolf-den', () => {
     assert.equal(h.manager._run(h.manager._game(GUILD)).packMessageId, firstPackMessage, 'dawn keeps the tally');
     await h.manager.resolveDay(GUILD);
     const run = h.manager._run(h.manager._game(GUILD));
-    assert.equal(run.packMessageId, null, 'the new night has no pack message yet');
+    assert.ok(run.packMessageId, 'the new night opens a fresh pack poll at night start');
+    assert.notEqual(run.packMessageId, firstPackMessage, 'fresh message id for night 2');
+    assert.equal(h.packVote().length, 2, 'night 2 posts its own message');
+    assert.match(h.packVote().at(-1).payload.content, /Pack vote - Night 2/);
 
     const wolf2 = h.manager._players(GUILD).find((p) => p.alive && String(p.role).startsWith('wolf'));
     const target = h.manager._players(GUILD).find((p) => p.alive && p.userId !== wolf2.userId);
     await h.manager.submit({ guildId: GUILD, actorId: wolf2.userId, ability: 'maul', targets: [target.userId] });
-    assert.equal(h.packVote().length, 2, 'night 2 posts its own message');
-    assert.match(h.packVote().at(-1).payload.content, /Night 2/);
+    assert.equal(h.packVote().length, 2, 'a night-2 vote edits the fresh poll');
+    assert.match(h.packEdits().at(-1).payload.content, /Pack vote - Night 2/);
   });
 });

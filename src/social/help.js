@@ -17,6 +17,7 @@
 
 import { ROLES } from '../engine/roles.js';
 import { sanitizeEcho } from './safetext.js';
+import { nextPhaseTimes, rel, shortTime } from '../time/discordTime.js';
 
 // The engine registry is the single source of truth for which roles exist.
 // A hand-maintained list here used to advertise 'masons' (not a role id) and
@@ -396,7 +397,13 @@ export function autocompleteRoles(focused = '') {
   };
 }
 
-function generalSections(settings) {
+function scheduleNextTag(ms) {
+  const short = shortTime(ms);
+  if (!short) return '';
+  return ` (${short}, ${rel(ms)})`;
+}
+
+function generalSections(settings, nowMs = Date.now()) {
   const s = settings ?? {};
   const schedule = s.schedule ?? {};
   const voting = s.voting ?? {};
@@ -416,10 +423,10 @@ function generalSections(settings) {
     '5. **Dead**: talk in #graveyard and leave one `/lastwords` message.',
   ];
 
+  const nextTimes = nextPhaseTimes(nowMs, morningRaw, nightRaw, zone);
   const scheduleLines = [
-    `- Morning Start: **${morning}** - the night resolves and the Day opens.`,
-    `- Night Start: **${night}** - voting closes and the most-voted player is hanged.`,
-    'Day voting closes at Night Start, and the night resolves at Morning Start.',
+    `- Morning Start: **${morning}**${scheduleNextTag(nextTimes.morningAt)} - the night resolves and the Day opens.`,
+    `- Night Start: **${night}**${scheduleNextTag(nextTimes.nightAt)} - voting closes and the most-voted player is hanged.`,
   ];
 
   const votingLines = [
@@ -487,12 +494,12 @@ function commandCard(key) {
 }
 
 // getHelp(roleId|null, gameSettings) -> ephemeral card.
-export function getHelp(roleId = null, gameSettings = {}) {
+export function getHelp(roleId = null, gameSettings = {}, nowMs = Date.now()) {
   const s = gameSettings ?? {};
   if (roleId == null) {
     const schedule = s.schedule ?? {};
     const voting = s.voting ?? {};
-    const sections = generalSections(s);
+    const sections = generalSections(s, nowMs);
     const morningRaw = schedule.morningStart ?? schedule.morningStartET ?? s.morningStartET ?? s.morningStart ?? '08:00';
     const nightRaw = schedule.nightStart ?? schedule.nightStartET ?? s.nightStartET ?? s.nightStart ?? '20:00';
     const zone = schedule.timezone ?? s.timezone ?? 'America/New_York';

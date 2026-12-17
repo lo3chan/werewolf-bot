@@ -219,9 +219,9 @@ describe('adapter: #village-square is public read-only, writable by @Alive', () 
     const { io } = adapterFor({ channels: [square], roles: [aliveRole] });
     await io.createChannel({ name: 'village-square', public: true, deny: [], allow: [] });
     const ev = square.overwriteEdits.find((e) => e.userId === 'guild-1');
-    assert.deepEqual(ev.perms, { ViewChannel: true, SendMessages: false });
+    assert.deepEqual(ev.perms, { ViewChannel: true, SendMessages: false, CreatePublicThreads: false, CreatePrivateThreads: false });
     const al = square.overwriteEdits.find((e) => e.userId === 'role-alive');
-    assert.deepEqual(al.perms, { ViewChannel: true, SendMessages: true });
+    assert.deepEqual(al.perms, { ViewChannel: true, SendMessages: true, CreatePublicThreads: false, CreatePrivateThreads: false });
   });
 
   it('a private channel (fallback secret room) is still hidden from @everyone', async () => {

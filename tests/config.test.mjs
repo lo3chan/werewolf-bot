@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 
 import { readConfig, ConfigError } from '../src/runtime/config.js';
 
-const TOKEN = 'unit-test-dummy-token';
+const TOKEN = 'MTAxMDAxMDAxMDAxMDAx.ABCDEF.abcdefghijklmnopqrstuvwx';
 const ENTRY = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src', 'index.js');
 
 function baseEnv(extra = {}) {

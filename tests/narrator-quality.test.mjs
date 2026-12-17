@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import {
   FLASH_DEFAULT,
   FLASH_ALIAS,
+  FLASH_LITE_DEFAULTS,
   MODEL_TIERS,
   STATIC_MODEL,
   GEMMA_SEED,
@@ -198,8 +199,8 @@ describe('generateSummary echo rejection + tier walk', () => {
     assert.ok(typeof out.reason === 'string' && out.reason.length > 0);
     assert.match(out.reason, /rejected/i);
     assert.ok(Array.isArray(out.rejected));
-    // 2 Gemma 4 seeds + 4 Gemini 4 models + 2 Flash fallbacks.
-    assert.equal(out.rejected.length, GEMMA_SEED.length + 4 + 2);
+    // 2 Gemma 4 seeds + 4 Gemini 4 models + Flash fallbacks (including Lite defaults).
+    assert.equal(out.rejected.length, GEMMA_SEED.length + 4 + 2 + FLASH_LITE_DEFAULTS.length);
     for (const r of out.rejected) {
       assert.equal(typeof r.model, 'string');
       assert.match(r.reason, /markers|echo|bullet/);

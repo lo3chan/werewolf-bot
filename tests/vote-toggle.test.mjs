@@ -13,8 +13,9 @@ const GUILD = '111111111111111111';
 const NOW = Date.parse('2026-12-15T18:00:00Z'); // 13:00 ET - day window
 const PLAYERS = ['u1', 'u2', 'u3', 'u4', 'u5', 'u6'];
 
-const WITHDRAWN = 'Vote withdrawn from <@u3>. You may vote again until Night Start.';
-const RECORDED = 'Vote recorded for <@u3>. You may change it until Night Start.';
+const NIGHT_REL = '<t:1797382800:R>';
+const WITHDRAWN = `Vote withdrawn from <@u3>. You may vote again until Night Start (${NIGHT_REL}).`;
+const RECORDED = `Vote recorded for <@u3>. You may change it until Night Start (${NIGHT_REL}).`;
 
 function fakeIo() {
   const calls = { sends: [], edits: [], dms: [] };
@@ -116,7 +117,7 @@ describe('vote toggle: manager.vote', () => {
     await h.manager.vote({ guildId: GUILD, voterId: 'u2', targetId: 'u3' });
     const switched = await h.manager.vote({ guildId: GUILD, voterId: 'u2', targetId: 'u4' });
     assert.equal(switched.ok, true, switched.content);
-    assert.equal(switched.content, 'Vote recorded for <@u4>. You may change it until Night Start.');
+    assert.equal(switched.content, `Vote recorded for <@u4>. You may change it until Night Start (${NIGHT_REL}).`);
     assert.deepEqual(runOf(h).pollVotes, { u2: 'u4' });
     assert.match(descOf(lastEdit(h)), /^<@u4> \u2014 \*\*1\*\* vote \(Name 2\)$/m);
 
@@ -149,7 +150,7 @@ describe('vote toggle: manager.vote', () => {
 
     const ghost = await h.manager.vote({ guildId: GUILD, voterId: 'u2', targetId: 'not-a-player' });
     assert.equal(ghost.ok, false);
-    assert.equal(ghost.content, 'That player is not in this game.');
+    assert.equal(ghost.content, 'That player is not in this game — pick someone who is playing.');
 
     h.store.setAlive(`guild:${GUILD}`, 'u3', false);
     const deadTarget = await h.manager.vote({ guildId: GUILD, voterId: 'u2', targetId: 'u3' });
@@ -160,12 +161,12 @@ describe('vote toggle: manager.vote', () => {
     h.store.setAlive(`guild:${GUILD}`, 'u4', false);
     const deadVoter = await h.manager.vote({ guildId: GUILD, voterId: 'u4', targetId: 'u3' });
     assert.equal(deadVoter.ok, false);
-    assert.equal(deadVoter.content, 'Only the living may vote.');
+    assert.equal(deadVoter.content, 'Only the living may vote — the dead have already had their say.');
 
     h.store.markPhase(`guild:${GUILD}`, 'night');
     const closed = await h.manager.vote({ guildId: GUILD, voterId: 'u2', targetId: pollId });
     assert.equal(closed.ok, false);
-    assert.equal(closed.content, 'There is no vote open right now.');
+    assert.equal(closed.content, 'There is no vote open right now — the hanging only happens by daylight.');
   });
 
   it('weighted mayor vote, anonymous mode and eclipse withdrawal still work', async () => {
@@ -284,7 +285,7 @@ describe('vote toggle: router button and select handlers', () => {
     await h.router.handle(click2);
     assert.deepEqual(runOf(h).pollVotes, {});
     const secondReply = String(click2.calls.reply[0]?.content ?? click2.calls.editReply[0]?.content ?? '');
-    assert.match(secondReply, /Vote withdrawn from <@u3>\. You may vote again until Night Start\./);
+    assert.match(secondReply, /Vote withdrawn from <@u3>\. You may vote again until Night Start \(<t:\d+:R>\)\./);
     assert.equal(click2.calls.reply[0]?.flags & 64, 64, 'reply is ephemeral');
     assert.match(descOf(lastEdit(h)), /Votes cast: 0 \/ 6 living voters\./);
   });

@@ -107,7 +107,7 @@ describe('typed targets (no member picker)', () => {
     const seerName = `Villager ${seer.replace(/^u/, '')}`;
     const self = await h.manager.submit({ guildId: GUILD, actorId: seer, ability: 'inspect', targets: [], targetNames: [seerName] });
     assert.equal(self.ok, false);
-    assert.match(self.content, /cannot target yourself/i);
+    assert.match(self.content, /can't target yourself/i);
 
     const wolf = h.userWith('wolf');
     h.store.setAlive(`guild:${GUILD}`, wolf, false);

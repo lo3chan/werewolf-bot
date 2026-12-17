@@ -5,6 +5,8 @@
 // module is unit-testable without timers or Discord. DST is honored via the
 // Intl API against the IANA zone (default America/New_York); no dependencies.
 
+import { rel, shortTime } from '../time/discordTime.js';
+
 export const DEFAULT_ZONE = 'America/New_York';
 
 /** "HH:MM" 24h wall-clock validation. */
@@ -124,7 +126,8 @@ export function buildWitchPingPayload(victimId, lockAtMs, morningFireAtMs) {
     resolvesAtUTC: new Date(morningFireAtMs).toISOString(),
     message:
       `The wolves have settled on <@${victimId}>. ` +
-      `You have until morning to use /witch save or /witch kill.`,
+      `You have until morning (${rel(lockAtMs)}; ${shortTime(lockAtMs)}) to use /witch save or /witch kill. ` +
+      `Dawn resolves ${rel(morningFireAtMs)}.`,
   };
 }
 

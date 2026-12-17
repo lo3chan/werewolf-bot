@@ -118,7 +118,8 @@ describe('Kill No One on the day hanging ballot', () => {
     for (const p of h.store.getPlayers(`guild:${GUILD}`)) assert.equal(p.alive, true, `${p.userId} should still be alive`);
     const none = h.io.calls.sends.find((s) => s.payload.content?.includes('**No hanging today**'));
     assert.ok(none, 'a no-hanging story is posted');
-    assert.match(none.payload.content, /no-kill/);
+    assert.match(none.payload.content, /The village chose mercy — nobody hangs\./);
+    assert.ok(!/no-kill|tie-no-lynch|min-threshold/.test(none.payload.content), 'no raw reason codes');
   });
 });
 
@@ -180,6 +181,6 @@ describe('Kill No One on the wolf pack vote', () => {
     const wolf = h.store.getPlayers(`guild:${GUILD}`).find((p) => p.role === 'wolf').userId;
     const res = await h.manager.submit({ guildId: GUILD, actorId: wolf, ability: 'maul', targets: [KILL_NO_ONE_ID, 'u3'] });
     assert.equal(res.ok, false);
-    assert.match(res.content, /only maul choice/i);
+    assert.match(res.content, /cannot be combined with a target/i);
   });
 });

@@ -194,7 +194,7 @@ export function buildActionPanel({
     .slice(0, 4)
     .map((a) => ({
       customId: `act:${a}`,
-      label: ABILITY_SWITCH_LABEL[a] ?? `Switch: ${a}`,
+      label: ABILITY_SWITCH_LABEL[a] ?? 'Switch power',
       style: 'Secondary',
     }));
   const withAlts = (buttons = []) => [...buttons, ...altButtons].slice(0, 5);
@@ -209,7 +209,7 @@ export function buildActionPanel({
   }
 
   lines.push(`**Action panel — ${roleName}**`);
-  lines.push(`Ability: **${ability}** — ${ABILITY_VERB[ability] ?? 'Choose your target below.'}`);
+  lines.push(`Ability: **${ABILITY_SWITCH_LABEL[ability] ?? 'Your power'}** — ${ABILITY_VERB[ability] ?? 'Choose your target below.'}`);
   if (phase) lines.push(`Phase: **${phase}**`);
   lines.push(`Current choice: ${pendingSummary(pending, names) ?? 'nothing chosen yet'}.`);
 

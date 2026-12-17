@@ -1,4 +1,4 @@
-// Verification harness for the narrator and social utilities.
+// Verification harness for WS-AI-NARRATOR + social utilities (Spec v2 §3.1, §6, §7).
 // Usage: npm run verify  (node scripts/verify.mjs)
 import assert from 'node:assert/strict';
 import {
@@ -9,6 +9,9 @@ import {
   redactForAI,
   generateSummary,
   STATIC_MODEL,
+  DEFAULT_TIMEOUT_MS,
+  DEFAULT_TOTAL_MS,
+  DISCOVERY_TIMEOUT_MS,
 } from '../src/ai/narrator.js';
 import { canSendRumor, stripPings, auditLog } from '../src/social/rumor.js';
 import { setLastWords, resolveDeathMessage } from '../src/social/lastwords.js';
@@ -252,6 +255,17 @@ ok(
       MODEL_TIERS[4].tier === 5 &&
       MODEL_TIERS[4].models.includes('static-template'),
   );
+  ok(
+    'narrator timing budget is coherent (discovery < per-model < total)',
+    DISCOVERY_TIMEOUT_MS > 0 &&
+      DISCOVERY_TIMEOUT_MS < DEFAULT_TIMEOUT_MS &&
+      DEFAULT_TIMEOUT_MS < DEFAULT_TOTAL_MS,
+  );
+  const narSrc = fs.readFileSync(path.join(repoRoot, 'src/ai/narrator.js'), 'utf8');
+  ok(
+    'narrator supports the no-hanging prompt + static branches',
+    (narSrc.match(/kind === 'no-hanging'/g) ?? []).length >= 2,
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -348,8 +362,8 @@ ok(
     const pa = fs.readFileSync(path.join(repoRoot, 'docker-compose.prod.yml'), 'utf8');
     ok('production compose file has no build context', !/^\s*build:/m.test(pa));
     ok('production compose file has no env_file', !/^\s*env_file:/m.test(pa));
-    ok('production compose file pins an explicit subnet', /subnet:\s*192\.168\.\d+\.0\/24/.test(pa));
-    ok('production compose file declares all three secrets', ['DISCORD_TOKEN', 'GEMINI_API_KEY', 'GUILD_ID'].every((k) => pa.includes(k)));
+    ok('production compose pins an explicit subnet', /subnet:\s*192\.168\.\d+\.0\/24/.test(pa));
+    ok('production compose declares all three secrets', ['DISCORD_TOKEN', 'GEMINI_API_KEY', 'GUILD_ID'].every((k) => pa.includes(k)));
     const df = fs.readFileSync(path.join(repoRoot, 'Dockerfile'), 'utf8');
     ok('Dockerfile uses COPY --chown (no duplicate layer)',
       df.includes('COPY --chown=node:node') && !/chown -R node:node \/data \/app/.test(df));
@@ -461,7 +475,7 @@ ok(
   // §4.3 douse is usable by day, and the doctor learns the repeat rule at submit.
   ok('douse works by day and a repeat heal is refused at submit',
     /allowDay: true/.test(game)
-    && /consecutive heals on the same target are off/.test(game)
+    && /same guard cannot be held two nights running/.test(game)
     && fs.existsSync(path.join(repoRoot, 'tests/day-douse-heal.test.mjs')));
   // §4.1 haunt: every night action respects the blocked set, including the ones
   // whose actor used to be dropped (silence) or that resolve outside the
@@ -471,7 +485,7 @@ ok(
     && /douse-blocked/.test(read('src/engine/resolver.js'))
     && /silence-blocked/.test(read('src/engine/resolver.js'))
     && /silences: by\('silence'\)/.test(game)
-    && /You are haunted tonight/.test(game)
+    && /nightmare has you in its grip tonight/.test(game)
     && fs.existsSync(path.join(repoRoot, 'tests/haunt-block.test.mjs')));
   // The pack has to be able to see its own vote: #wolf-den gets a live tally on
   // every maul/infect submit, edited in place, reset when the next night starts.
@@ -488,13 +502,19 @@ ok(
     && /async displayNames\(/.test(adapter)
     && fs.existsSync(path.join(repoRoot, 'tests/targets.test.mjs')));
   ok('every role card carries the shared how-to-play primer',
-    /export function howToPlay\(settings = \{\}\)/.test(game)
-    && /lines\.push\('', howToPlay\(settings\)\)/.test(game)
-    && /_roleCard\(roleId, rolesByUser, game\.settings\)/.test(game)
-    && /_roleCard\(me\.role, rolesByUser, game\.settings\)/.test(game)
+    /export function howToPlay\(settings = \{\}/.test(game)
+    && /howToPlay\(settings/.test(game)
+    && /_roleCard\(roleId, rolesByUser, game\.settings/.test(game)
+    && /_roleCard\(me\.role, rolesByUser, game\.settings/.test(game)
     && fs.existsSync(path.join(repoRoot, 'tests/role-primer.test.mjs')));
   // Role cards are player-facing briefings, not the /help compendium dump: no
   // "Win:"/"Syntax:" labels, no resolver internals, no other roles' names.
+  ok('village-square blocks user threads and deletes ones created anyway',
+    /CreatePublicThreads: false/.test(adapter)
+    && /CreatePrivateThreads: false/.test(adapter)
+    && /threadCreate/.test(fs.readFileSync(path.join(repoRoot, 'src/index.js'), 'utf8'))
+    && /thread\.delete\(/.test(fs.readFileSync(path.join(repoRoot, 'src/index.js'), 'utf8'))
+    && /resolveChannelId/.test(fs.readFileSync(path.join(repoRoot, 'src/index.js'), 'utf8')));
   ok('role cards are spoiler-free briefings, with /help holding the detail',
     fs.existsSync(path.join(repoRoot, 'src/social/briefs.js'))
     && /export const ROLE_BRIEFS/.test(read('src/social/briefs.js'))

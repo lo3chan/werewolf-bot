@@ -234,13 +234,14 @@ describe('/act router dispatch', () => {
     assert.match(replyText(i), /Submitted\./);
   });
 
-  it('/act ability:bogus is refused ephemerally with Unknown ability', async () => {
+  it('/act ability:bogus is refused ephemerally in plain English', async () => {
     const { manager, router } = fakeManager();
     const i = fakeInteraction({ strings: { ability: 'bogus' } });
     i.deferReply = undefined; // prove the immediate refusal carries the ephemeral flag
     await router.handle(i);
     assert.equal(manager.calls.length, 0, 'unknown ability must not reach the manager');
-    assert.match(replyText(i), /Unknown ability "bogus"/);
+    assert.match(replyText(i), /no such action as "bogus"/i);
+    assert.doesNotMatch(replyText(i), /Unknown ability/);
     const sent = i.replies.at(-1);
     assert.equal(sent?.flags & EPHEMERAL, EPHEMERAL, 'refusal is ephemeral');
   });
@@ -418,7 +419,7 @@ describe('/act opens the tailored action panel', () => {
     const i = fakeInteraction({ strings: { ability: 'eclipse' } });
     i.user = { id: shadow };
     await h.router.handle(i);
-    assert.match(replyText(i), /eclipse.*can only be used during the \*\*day\*\* phase/i);
+    assert.match(replyText(i), /eclipse can only be called by daylight/i);
     assert.equal(i.replies.length, 1);
   });
 
@@ -428,7 +429,7 @@ describe('/act opens the tailored action panel', () => {
     const i = fakeInteraction({ strings: { ability: 'heal' } });
     i.user = { id: seer };
     await h.router.handle(i);
-    assert.match(replyText(i), /belongs to a different role/i);
+    assert.match(replyText(i), /belongs to another role/i);
     assert.equal(componentJson(i.replies[0]).length, 0);
   });
 });
@@ -513,13 +514,13 @@ describe('/act action-panel review fixes', () => {
     });
 
     const cd = h.manager.abilityRefusal(GUILD, nm, 'haunt');
-    assert.match(cd, /cooldown/i);
-    assert.ok(/\/act ability:haunt/.test(cd), 'refusal uses /act ability wording');
+    assert.match(cd, /still spent.*once every 2 nights/i);
+    assert.ok(!/\/act ability:/.test(cd), 'refusal is plain English, not raw command syntax');
     assert.ok(!h.manager.abilitiesFor(GUILD, nm).some((a) => a.name === 'haunt'), 'cooldown power is not offered');
 
     const spent = h.manager.abilityRefusal(GUILD, forger, 'forge');
-    assert.match(spent, /has reached its limit \(2\/game\)/);
-    assert.match(spent, /\/act ability:forge/);
+    assert.match(spent, /has no uses left this game \(2 per game\)/);
+    assert.doesNotMatch(spent, /\/act ability:/);
     assert.ok(!h.manager.abilitiesFor(GUILD, forger).some((a) => a.name === 'forge'), 'spent power is not offered');
 
     h.store.submitAction(`guild:${GUILD}`, 3, 'forge', forger, target, { targets: [target], text: 'Seer' });
@@ -558,11 +559,11 @@ describe('/act action-panel review fixes', () => {
     const collab = userWithRole(h.store, 'collaborator');
     const target = userWithRole(h.store, 'villager');
 
-    assert.match(h.manager.abilityRefusal(GUILD, collab, 'maul'), /Only wolf-team killers may vote to maul/);
+    assert.match(h.manager.abilityRefusal(GUILD, collab, 'maul'), /Only the wolf pack's killers may vote to maul/);
     assert.ok(!h.manager.abilitiesFor(GUILD, collab).some((a) => a.name === 'maul'));
     const direct = await h.manager.submit({ guildId: GUILD, actorId: collab, ability: 'maul', targets: [target] });
     assert.equal(direct.ok, false);
-    assert.match(direct.content, /Only wolf-team killers/i);
+    assert.match(direct.content, /Only the wolf pack's killers/i);
     const sel = componentInteraction({ customId: 'act:maul', values: [target], userId: collab, type: 'select' });
     await h.router.handle(sel);
     assert.equal(sel.replies.length, 1);

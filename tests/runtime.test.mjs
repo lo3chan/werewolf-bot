@@ -1323,7 +1323,7 @@ describe('regressions: round-6 D1/D2/D3', () => {
 
 // Workstream B: settings that the menu/commands advertise must change something
 // observable. Each test below fails on the pre-fix code (probe receipts in the
-// swarm report: three rumors accepted in one day, "tie-revote" closing the day
+// bug report: three rumors accepted in one day, "tie-revote" closing the day
 // with no second ballot, forgerMode stored but never sent to the resolver,
 // Collaborator kept out of #wolf-den with the toggle on).
 describe('runtime: every advertised setting changes behaviour', () => {
@@ -1340,7 +1340,8 @@ describe('runtime: every advertised setting changes behaviour', () => {
     assert.equal(first.ok, true, first.content);
     const second = await h.manager.rumor({ guildId: GUILD, actorId: me, text: 'second' });
     assert.equal(second.ok, false, 'maxPerDay=1 must refuse the second rumor of the day');
-    assert.match(second.content, /limit-reached/);
+    assert.match(second.content, /already whispered enough today/);
+    assert.ok(!/limit-reached/.test(second.content), 'no raw reason code in player reply');
     assert.equal(h.manager._run(h.manager._game(GUILD)).rumorsBy[me], 1, 'the day count is recorded');
 
     // The cap is a number, not a boolean: 2 lets a third through but not a fourth.
@@ -1430,7 +1431,7 @@ describe('role pings in phase announcements', () => {
     assert.match(String(ballot.payload.content), /^<@&a-role> /, 'the ballot pings @Alive');
 
     await h.manager.resolveDay(GUILD); // night falls
-    const night = h.io.calls.sends.filter((s) => /begins/i.test(String(s.payload.content ?? ''))).pop();
+    const night = h.io.calls.sends.filter((s) => s.target === 'village-square' && /Night \d+ begins\./i.test(String(s.payload.content ?? ''))).pop();
     assert.ok(night, 'a night-start message must post');
     assert.match(String(night.payload.content), /<@&a-role>/, 'night start pings @Alive');
   });

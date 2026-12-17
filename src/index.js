@@ -1,4 +1,4 @@
-// Discord Werewolf Bot — entry point (integration surface; modules own logic)
+// Discord Werewolf Bot — entry point (integration surface; workstream modules own logic)
 // Spec v2 §2 lifecycle, §7 narrator wiring. discord.js v14.16.3.
 // Permission pattern (verified 2026-12-15 via discord.js docs):
 //   guild.channels.create({ name, type: ChannelType.GuildText,
@@ -14,7 +14,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { Client, GatewayIntentBits, Partials } from 'discord.js';
+import { Client, GatewayIntentBits, Partials, PermissionFlagsBits } from 'discord.js';
 
 import { openDb } from './store/db.js';
 import { buildCommands } from './runtime/commands.js';
@@ -39,7 +39,7 @@ export function createClient() {
   return client;
 }
 
-// Wiring map (module responsibilities):
+// Wiring map (each module owned by a workstream):
 //   WS-ENGINE    src/engine/{roles,resolver,wincheck,autobalance}.js  §4, §5.2, §8.1, §3.2
 //   WS-DISCORD   src/discord/{secrecy,permissions,polls,interactions}.js §1, §5.1
 //   WS-SCHED     src/scheduler/{phases,lifecycle}.js + src/store/db.js §2
@@ -271,20 +271,72 @@ async function main() {
       }
     }
 
+    // The persisted run records the bot's secret-room ids; public channels are
+    // resolved by name from cache when the run record does not carry them.
+    const resolveChannelId = (guildId, name) => {
+      const stored = manager.channelIdFor?.(guildId, name);
+      if (stored) return stored;
+      const guild = client.guilds.cache.get(guildId);
+      return guild?.channels?.cache?.find((ch) => ch.name === name)?.id
+        ?? client.channels.cache.find((ch) => ch.guildId === guildId && ch.name === name)?.id
+        ?? null;
+    };
+
     // §1.3 Psychic relay: den chatter is sanitized and re-delivered on a random
     // 15-45 min delay. Only the wolf-den channel is observed.
     client.on('messageCreate', async (msg) => {
       try {
-        if (msg.author?.bot || !msg.guild) return;
-        const denId = manager.channelIdFor?.(msg.guild.id, 'wolf-den');
-        if (!denId || msg.channelId !== denId) return;
-        await manager.handleDenMessage({
-          guildId: msg.guild.id,
+        if (msg.author?.bot || msg.webhookId || !msg.guild) return;
+        const guildId = msg.guild.id;
+        const denId = resolveChannelId(guildId, 'wolf-den');
+        if (denId && msg.channelId === denId) {
+          await manager.handleDenMessage({
+            guildId,
+            authorId: msg.author.id,
+            content: msg.content ?? '',
+          });
+          return;
+        }
+        const squareId = resolveChannelId(guildId, 'village-square');
+        if (!squareId || msg.channelId !== squareId) return;
+        let isMod = msg.guild.ownerId === msg.author.id;
+        if (!isMod) {
+          try {
+            const member = msg.member ?? (await msg.guild.members.fetch(msg.author.id));
+            const perms = member?.permissions;
+            isMod = Boolean(
+              perms?.has?.(PermissionFlagsBits.Administrator)
+              || perms?.has?.(PermissionFlagsBits.ManageChannels)
+              || perms?.has?.(PermissionFlagsBits.ManageGuild)
+              || perms?.has?.(PermissionFlagsBits.ManageMessages),
+            );
+          } catch {
+            isMod = false;
+          }
+        }
+        await manager.handleVillageNightMessage({
+          guildId,
           authorId: msg.author.id,
-          content: msg.content ?? '',
+          messageId: msg.id,
+          isMod,
         });
       } catch (err) {
         console.warn(`[relay] ${err?.message ?? err}`);
+      }
+    });
+    // #village-square is for the game, not side threads. Anyone who can still
+    // open one (e.g. Administrator bypassing the deny) gets it removed; the
+    // bot's own private secret-room threads (wolf-den, mason-lodge, graveyard)
+    // are left alone.
+    client.on('threadCreate', async (thread) => {
+      try {
+        const gId = thread.guildId ?? thread.guild?.id;
+        const squareId = resolveChannelId(gId, 'village-square');
+        if (!squareId || thread.parentId !== squareId) return;
+        if (thread.ownerId && client.user && thread.ownerId === client.user.id) return;
+        await thread.delete('Werewolf: user-created threads are not allowed in #village-square');
+      } catch (err) {
+        console.warn(`[thread] village-square thread cleanup: ${err?.message ?? err}`);
       }
     });
     client.on('guildMemberRemove', async (member) => {

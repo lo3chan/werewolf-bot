@@ -118,7 +118,7 @@ describe('haunt blocks the assassin strike (runtime)', () => {
 
     const res = await h.manager.assassinate({ guildId: GUILD, actorId: assassin, targetId: victim });
     assert.equal(res.ok, false, 'the strike must be refused');
-    assert.match(res.content, /haunted/i);
+    assert.match(res.content, /nightmare has you in its grip/i);
     assert.equal(h.withRole('assassin').userId, assassin, 'still an Assassin');
     const target = h.manager._player(GUILD, victim);
     assert.equal(target.alive, true, 'the victim lives');

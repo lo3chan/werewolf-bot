@@ -147,11 +147,11 @@ describe('findings 3/4: day resolution survives announcement failures', () => {
     io.failSend = (target) => target === 'village-square';
     const res = await h.manager.resolveDay(GUILD);
     assert.equal(res.ok, true, res.content);
-    assert.match(res.content, /Day resolved\. Night 2 scheduled\./);
+    assert.match(res.content, /Day resolved\. Night 1 scheduled\./);
 
     const game = h.manager._game(GUILD);
     assert.equal(game.phase, 'night', 'phase advances even though announcements failed');
-    assert.equal(game.settings.run.night, 2);
+    assert.equal(game.settings.run.night, 1);
     assert.equal(h.manager._player(GUILD, victim).alive, false, 'hanging is recorded');
 
     const retry = await h.manager.resolveDay(GUILD);

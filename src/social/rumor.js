@@ -45,6 +45,20 @@ export function canSendRumor(player = {}, game = {}) {
   return { ok: true, reason: 'ok' };
 }
 
+// Player-facing rejection copy. Internal reason codes stay in the return value
+// for logs/tests; players only ever see plain English with a little lore.
+const RUMOR_REJECTION_TEXT = {
+  'rumor-disabled': 'The rumor mill is silent in this village — no whispers today.',
+  'not-alive': 'The dead have no voice in the rumor mill.',
+  silenced: 'Your voice is bound by the silencer — you cannot start a rumor today.',
+  'limit-reached': 'You have already whispered enough today — the rumor mill will hear you again tomorrow.',
+  'phase-not-allowed': 'The village sleeps — rumors only travel by daylight.',
+};
+
+export function rumorRejectionText(reason) {
+  return RUMOR_REJECTION_TEXT[String(reason ?? '')] ?? 'The rumor mill will not carry that whisper right now.';
+}
+
 // §6: strip @everyone, @here, role AND user pings before posting. User mentions
 // (<@id>) were the gap — a player could ping anyone from the bot's own message.
 export function stripPings(text = '') {
