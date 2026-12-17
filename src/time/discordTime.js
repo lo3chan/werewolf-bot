@@ -28,11 +28,17 @@ export function when(ms) {
 export function nextClockOccurrence(nowMs, hhmm, zone = 'America/New_York') {
   try {
     const now = Number.isFinite(nowMs) ? nowMs : Date.now();
-    let date = etDateParts(now, zone);
+    const date = etDateParts(now, zone);
     let ms = etWallToUtcMs(date, hhmm, zone);
     if (ms <= now) {
-      date = etDateParts(now + 36 * 3600 * 1000, zone);
-      ms = etWallToUtcMs(date, hhmm, zone);
+      // Advance exactly one ET calendar day (never +36h, which skips a day
+      // whenever the local clock is already past noon).
+      const tomorrow = new Date(Date.UTC(date.year, date.month - 1, date.day) + 86400000);
+      ms = etWallToUtcMs(
+        { year: tomorrow.getUTCFullYear(), month: tomorrow.getUTCMonth() + 1, day: tomorrow.getUTCDate() },
+        hhmm,
+        zone,
+      );
     }
     return ms;
   } catch {

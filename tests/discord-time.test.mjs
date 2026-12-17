@@ -44,6 +44,12 @@ test('nextClockOccurrence finds the next wall-clock instant in the zone', () => 
   assert.equal(new Date(nextClockOccurrence(NOW, '21:00', 'America/New_York')).toISOString(), '2026-12-17T02:00:00.000Z');
   // An anchor that already passed today rolls to tomorrow.
   assert.equal(new Date(nextClockOccurrence(NOW, '06:00', 'America/New_York')).toISOString(), '2026-12-17T11:00:00.000Z');
+  // Evening regression: at 21:00 ET both clocks must still point at the next
+  // calendar day, not skip one because +36h crosses two midnights.
+  const evening = Date.parse('2026-12-17T02:00:00Z'); // 21:00 ET Dec 16
+  const eve = nextMorningAndNight(evening, '08:00', '20:00', 'America/New_York');
+  assert.equal(new Date(eve.morningAt).toISOString(), '2026-12-17T13:00:00.000Z');
+  assert.equal(new Date(eve.nightAt).toISOString(), '2026-12-18T01:00:00.000Z');
   // Same instant must roll forward, never return now.
   const exact = Date.parse('2026-12-16T13:00:00Z');
   assert.ok(nextClockOccurrence(exact, '08:00', 'America/New_York') > exact);

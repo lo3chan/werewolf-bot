@@ -448,7 +448,7 @@ export function renderStaticTemplate(redacted = {}, theme = 'Gothic Village') {
     if (kind === 'no-hanging') {
       return (
         'The ballots are counted and the square breathes again: no rope is drawn, no name is called, ' +
-        'and mercy carries the day. The lanterns burn on, every door still stands open, and the village ' +
+        'and the day closes without a hanging. The lanterns burn on, every door still stands open, and the village ' +
         'keeps all of its own into the night.'
       );
     }

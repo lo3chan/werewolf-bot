@@ -2113,7 +2113,10 @@ export class GameManager {
       const game = this._game(guildId);
       if (!game) return false;
       const roleOf = (p) => String(p.role ?? '').split(':')[0];
-      const pack = this._players(guildId).filter((p) => p.alive && hasDenAccess(roleOf(p)));
+      const pack = this._players(guildId).filter((p) => p.alive && (
+        hasDenAccess(roleOf(p))
+        || (roleOf(p) === 'collaborator' && game.settings?.collaboratorDenAccess === true)
+      ));
       const ids = pack.map((p) => p.userId).filter((id) => !isPhantomId(id));
       if (!ids.length) return false;
       const prose = String(lore ?? '').trim();
@@ -2419,7 +2422,9 @@ export class GameManager {
     const aliveSnapshot = () =>
       this._players(guildId).map((p) => ({ id: p.userId, role: String(p.role).split(':')[0], alive: p.alive }));
     const tannerMode = game.settings.config?.tannerMode ?? 'instant';
-    const dayNextNight = when(this._phaseTimes(game).nightAt);
+    // Day resolution is the nightfall transition itself: point at the present
+    // instant, not the next schedule lookup (which would be tomorrow night).
+    const dayNextNight = when(this.clock());
     const nightFallLine = dayNextNight ? ` Night falls ${dayNextNight}.` : '';
 
     if (result.hangedId) {
