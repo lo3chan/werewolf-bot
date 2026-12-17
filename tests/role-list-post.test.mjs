@@ -100,8 +100,8 @@ describe('role-list-post: public pinned role composition per game', () => {
     for (const needle of ['- **Wolf** - ', '- **Seer** - ', '- **Doctor** - ', '- **Villager** x2 - ']) {
       assert.ok(content.includes(needle), `missing ${needle} in:\n${content}`);
     }
-    assert.ok(content.includes('maul one player'), 'Wolf description present');
-    assert.ok(content.includes('learn whether they are a wolf'), 'Seer description present');
+    assert.ok(content.includes('Each night the pack votes together'), 'Wolf description present');
+    assert.ok(content.includes('learn Wolf or Not a Wolf'), 'Seer description present');
     assert.ok(content.includes('no night action'), 'Villager description present');
     assert.ok(content.indexOf('- **Wolf**') < content.indexOf('- **Doctor**'), 'wolf team listed before village');
     assert.ok(content.length <= 2000, 'under Discord message limit');
@@ -133,9 +133,9 @@ describe('role-list-post: public pinned role composition per game', () => {
     ]) {
       assert.ok(content.includes(needle), `missing ${needle} in:\n${content}`);
     }
-    assert.ok(content.includes("Once per game, turns the pack's victim into a wolf"), 'Alpha Wolf description');
-    assert.ok(content.includes("Inherits their mentor's role"), 'Apprentice description');
-    assert.ok(content.includes('share a private lodge'), 'Mason description');
+    assert.ok(content.includes('instead of the pack maul, you can infect one living player'), 'Alpha Wolf description');
+    assert.ok(content.includes('if your mentor dies for good, you take over their role'), 'Apprentice description');
+    assert.ok(content.includes('share #mason-lodge'), 'Mason description');
     assert.ok(!content.includes('apprentice:seer'), 'raw internal role id not exposed');
     assert.ok(content.indexOf('- **Alpha Wolf**') < content.indexOf('- **Apprentice (Seer)**'));
     assert.ok(content.length <= 2000);
@@ -199,12 +199,12 @@ describe('role-list-post: public pinned role composition per game', () => {
     const { io } = await startWith({ roles });
     const { content } = rolePostSends(io)[0];
     for (const needle of [
-      "turns the pack's victim into a wolf instead of killing them",
-      'share a private lodge',
-      "Inherits their mentor's role",
+      'instead of the pack maul, you can infect one living player',
+      'share #mason-lodge',
+      'take over their role and win condition',
       'no night action',
-      'the most recently doused player dies too',
-      'Wins alone by dying on the third night',
+      'if you die while they live, they die too, and the fire chains',
+      'you win only if you die on Night 3',
     ]) {
       assert.ok(content.includes(needle), `missing description "${needle}" in:\n${content}`);
     }

@@ -16,6 +16,7 @@
 // identifiers; spec refs live only in comments like this one.
 
 import { ROLES } from '../engine/roles.js';
+import { detailedRoleDescription } from './roleDescriptions.js';
 import { sanitizeEcho } from './safetext.js';
 import { nextPhaseTimes, rel, shortTime } from '../time/discordTime.js';
 
@@ -194,6 +195,18 @@ export const ROLE_CARDS = {
     'No night action. Vote in the Day hanging ballot in #village-square.',
     'At least 2 weighted votes are needed to hang anyone, and a tie for first place means No Lynch.\n- A Silencer Wolf can stop you talking in #village-square, but never your vote.',
   ),
+  // Ready for the parallel village role: only advertised once the engine
+  // registry actually deals it, so ROLE_CARDS keeps mirroring ROLES.
+  ...(ROLES.jesus
+    ? {
+        'jesus': C(
+          'Village Team',
+          'Eliminate every living Wolf, including the White Werewolf.',
+          'No night action while you are dead. Once you have risen, use `/act` each night to choose Heal and pick another living player: `/act ability:heal player:<name>`.',
+          'If you are killed, you rise again at the dawn three nights later. You only gain the heal after returning to life, and each night you can heal one other living player, never yourself.',
+        ),
+      }
+    : {}),
 };
 
 // Per-command metadata: the usage line (for /help <command> and the general
@@ -547,6 +560,7 @@ export function getHelp(roleId = null, gameSettings = {}, nowMs = Date.now()) {
   }
   const role = ROLES[key];
   const roleName = role?.name ?? key;
+  const description = detailedRoleDescription(key);
   return {
     ephemeral: true,
     kind: 'role',
@@ -557,7 +571,9 @@ export function getHelp(roleId = null, gameSettings = {}, nowMs = Date.now()) {
     win: card.win,
     syntax: card.syntax,
     edgeNotes: card.edgeNotes,
+    description,
     sections: [
+      { heading: 'Description', lines: [description] },
       { heading: 'Team', lines: [card.alignment] },
       { heading: 'Win condition', lines: [card.win] },
       { heading: 'What you can do', lines: splitLines(card.syntax) },

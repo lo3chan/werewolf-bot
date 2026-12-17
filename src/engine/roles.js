@@ -57,6 +57,7 @@ export const ROLES = Object.freeze({
   'apprentice': def({ id: 'apprentice', name: 'Apprentice', team: 'village', alignment: 'village', wolfTeam: false, denAccess: false, killPower: false, apprenticeEligible: false, detectsAsWolf: false, notes: '§4.2: inherits mentor role on permanent mentor death.' }),
   'villager': def({ id: 'villager', name: 'Villager', team: 'village', alignment: 'village', wolfTeam: false, denAccess: false, killPower: false, apprenticeEligible: false, detectsAsWolf: false }),
   'arsonist': def({ id: 'arsonist', name: 'Arsonist', team: 'village', alignment: 'village', wolfTeam: false, denAccess: false, killPower: true, apprenticeEligible: false, detectsAsWolf: false }),
+  'jesus': def({ id: 'jesus', name: 'Jesus', team: 'village', alignment: 'village', wolfTeam: false, denAccess: false, killPower: false, apprenticeEligible: false, detectsAsWolf: false, notes: 'Passive: rises at the dawn three nights after death; then gains Doctor-style healing each night.' }),
 
   // ---- §4.3 Neutral / Chaos ----
   'tanner': def({ id: 'tanner', name: 'Tanner', team: 'neutral', alignment: 'solo', wolfTeam: false, denAccess: false, killPower: false, apprenticeEligible: false, detectsAsWolf: false, defaultConfig: { mode: 'instant' } }),

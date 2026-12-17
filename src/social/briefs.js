@@ -15,6 +15,8 @@
 //   - "village", "wolves", "the pack" and "the dead" are allowed.
 // tests/role-primer.test.mjs enforces both coverage and the leak rules.
 
+import { ROLES } from '../engine/roles.js';
+
 const TEAM_LABEL = {
   village: 'Village team',
   wolf: 'Wolf team',
@@ -134,6 +136,15 @@ export const ROLE_BRIEFS = {
     blurb: 'You are on the village side. At any time while you are alive you can douse one player with fuel. If you die, your most recently doused player goes down with you.',
     command: '/douse target:<player>',
   },
+  // Ready for the parallel village role; only listed once the engine deals it.
+  ...(ROLES.jesus
+    ? {
+        jesus: {
+          blurb: 'You are a village passive. If you are killed, you rise again three nights later, and can then heal one other player each night.',
+          command: '/heal target:<player>',
+        },
+      }
+    : {}),
 };
 
 /** Player-facing card parts for one role. Unknown ids degrade to the bare name. */

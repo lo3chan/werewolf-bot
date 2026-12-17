@@ -1,6 +1,6 @@
 # Werewolf Bot — Role Compendium
 
-_Generated 2026-12-16 from the executable registries: `src/engine/roles.js` (ROLES), `src/social/help.js` (ROLE_CARDS), `src/runtime/game.js` (ABILITIES), `src/engine/wincheck.js` (win rules). If code and this document disagree, the code is authoritative — regenerate from the tables above._
+_Generated 2026-12-17 from the executable registries: `src/engine/roles.js` (ROLES), `src/social/help.js` (ROLE_CARDS), `src/social/roleDescriptions.js` (ROLE_DETAILS), `src/runtime/game.js` (ABILITIES), `src/engine/wincheck.js` (win rules). If code and this document disagree, the code is authoritative — regenerate from the tables above._
 
 Every secret identity in the game is DB-only. Discord only ever sees the three public state roles: **@Werewolf Player** (the opt-in ping role toggled on the lobby card), **@Alive**, **@Dead**. Secret rooms are private threads under `#village-square`: `#wolf-den`, `#mason-lodge` (only when 2+ Masons are dealt), `#graveyard`.
 
@@ -9,7 +9,7 @@ Every secret identity in the game is DB-only. Discord only ever sees the three p
 | Team | Group | Wins when | Roles |
 |---|---|---|---|
 | Wolf Team | §4.1 | Wolf parity: living wolf-team members (Collaborator included) >= living non-wolves; a living White Werewolf is excluded from parity | Wolf, Wolf Cub, Collaborator, Wolf Shaman (Framer), Wolf Seer (Bloodhound), Nightmare Wolf, Alpha Wolf, Silencer Wolf, Forger Wolf, Shadow Wolf |
-| Village Team | §4.2 | 0 living Wolves (White Werewolf included). A living Collaborator alone does not keep the game going | Seer, Detective, Doctor, Witch, Trapper, Shaman, Mason, Psychic, Mayor, Assassin, Necromancer, Drunk, Apprentice, Villager, Arsonist |
+| Village Team | §4.2 | 0 living Wolves (White Werewolf included). A living Collaborator alone does not keep the game going | Seer, Detective, Doctor, Witch, Trapper, Shaman, Mason, Psychic, Mayor, Assassin, Necromancer, Drunk, Apprentice, Villager, Arsonist, Jesus |
 | Neutral / solo | §4.3 | Solo conditions (see each role) | White Werewolf, Tanner |
 
 Three orthogonal flags drive almost every interaction:
@@ -56,6 +56,7 @@ Evaluated after every death event (dawn resolution, day hanging, instant assassi
 | Apprentice | `apprentice` | Village Team (§4.2) | village | no | no | no | no | passive |
 | Villager | `villager` | Village Team (§4.2) | village | no | no | no | no | passive |
 | Arsonist | `arsonist` | Village Team (§4.2) | village | no | no | no | yes | douse |
+| Jesus | `jesus` | Village Team (§4.2) | village | no | no | no | no | resurrect, heal |
 | Tanner | `tanner` | Neutral / Chaos (§4.3) | solo | no | no | no | no | passive |
 
 ## 4. Role details
@@ -403,6 +404,18 @@ Team **Village Team (§4.2)** · alignment `village` · wolf-team member: no · 
 
 **Edge notes:** The Arsonist keeps only one doused target at a time; a later douse overwrites the previous one. When the Arsonist dies, the living doused target dies too, and if that target is another Arsonist the effect chains. With no douse, or a dead target, there is no retaliation.
 
+#### Jesus (`jesus`)
+Team **Village Team (§4.2)** · alignment `village` · wolf-team member: no · den access: no · detects as Wolf: no · apprentice-eligible: no · kill power: no
+
+**Abilities** — passive resurrection; gains a night heal after returning.
+- `/act ability:heal` — `night` phase, 1 other living player, only after rising
+
+**Win condition:** Eliminate every living Wolf, including a living White Werewolf.
+
+**Command syntax:** Passive while dead. Once you have risen, use `/act ability:heal player:<name>` each night to heal one other living player.
+
+**Edge notes:** If you are killed, you rise again at the dawn three nights later. After returning you can heal one other living player each night like a Doctor (never yourself); a heal blocks the pack maul, infection and betrayal on the target. Until you rise you have no night action.
+
 ### §4.3 Neutral / Chaos
 
 #### Tanner (`tanner`)
@@ -432,12 +445,13 @@ Team **Neutral / Chaos (§4.3)** · alignment `solo` · wolf-team member: no · 
 | `betray` | White Werewolf | night | 1 living player | every third night (3, 6, 9...), optional | Kill a Wolf; every third night only (may keep mauling instead); heal/witch save blocks it |
 | `inspect` | Seer | night | 1 living player | — | Answer at dawn: Wolf / Not a Wolf (Collaborator reads Not a Wolf) |
 | `investigate` | Detective | night | 3 distinct living players | — | Yes only if at least one of the three detects as Wolf; never which |
-| `heal` | Doctor | night | 1 living player | — | Blocks the wolf kill; consecutive heal on the same target refused unless doctorRepeatHeal |
+| `heal` | Doctor, Jesus (after returning) | night | 1 living player | — | Blocks the wolf kill; consecutive heal on the same target refused unless doctorRepeatHeal |
 | `witch` | Witch | night | 1 living player | 1/game | mode save (the doomed player) or kill (another victim); one potion per game |
 | `trap` | Trapper | night | no target | config `trapperCharges` | Armed on yourself; kills 1 random attacking Wolf |
 | `revive` | Shaman | night | 1 dead player | 1/game | Returns a dead player at the next morning (restores @Alive, removes @Dead, removes #graveyard) |
 | `assassinate` | Assassin | any | 1 living player | 1/game | Instant kill any phase; then the Assassin becomes a plain Villager |
 | `douse` | Arsonist | night + day | 1 living player | day or night | One doused target at a time; when the Arsonist dies, that living target dies too (chains) |
+| `resurrect` | Jesus (passive) | dawn | self | once when killed | Rises at the dawn three nights after death; then gains a Doctor-style heal each night |
 
 ## 6. Setup, validation and auto-balance (§3.2)
 
@@ -452,10 +466,22 @@ Team **Neutral / Chaos (§4.3)** · alignment `solo` · wolf-team member: no · 
 
 Role powers are no longer separate slash commands. Use `/act ability:<name> [target] [target2] [target3] [player] [mode] [text]`; `ability` is optional, and bare `/act` opens your interactive action panel. The ability autocomplete only offers powers your current role can use right now (role, phase, alive, silence, cooldown, per-game limit, even-night and Wolf-Cub checks applied server-side). Admin commands: `/game`, `/config`, `/phase`, `/close`. Player social/info: `/help [role]`, `/myrole`, `/rumor`, `/lastwords`.
 
-## 8. Sources
+## 8. Detailed role descriptions (pinned post and /help)
+
+`src/social/roleDescriptions.js` exports `ROLE_DETAILS` (frozen, one entry per role id plus `jesus`) and `detailedRoleDescription(roleId, { mentor })`. Each entry is 2-3 compact player-facing sentences (110-170 characters target, 190 max) covering the team and win condition, the night action, key limits and major passives, so a normal 8-10 role game fits Discord's 2000-character post cap.
+
+- The pinned initial role-composition post uses these descriptions (duplicate roles are listed once with a count).
+- `/help role:<name>` shows the same text as its first **Description** section; the full Team, Win condition, What you can do and Good to know sections follow.
+- When `mentor` is passed (Apprentice), a closing sentence names the mentor role inherited, for example "Your mentor is the Seer."
+- Unknown ids return a neutral "Ask an admin" fallback instead of throwing.
+- `src/social/briefs.js` (the role DM and `/myrole` briefing) stays deliberately short and spoiler-free; it does not use the detailed text.
+
+## 9. Sources
 
 - `src/engine/roles.js` — ROLES registry and helpers (`isWolfTeamMember`, `detectsAsWolf`, `countsAsWolfForVillageWin`, `countsForWolfParity`, `hasDenAccess`, `isPackKiller`).
-- `src/social/help.js` — ROLE_CARDS (win, syntax, edge notes) served by `/help role:<name>` and `/myrole`.
+- `src/social/help.js` — ROLE_CARDS (win, syntax, edge notes) and the Description section served by `/help role:<name>`.
+- `src/social/roleDescriptions.js` — ROLE_DETAILS and `detailedRoleDescription()` used by the pinned role post and `/help`.
+- `src/social/briefs.js` — ROLE_BRIEFS, the short spoiler-free role DM briefing.
 - `src/runtime/game.js` — ABILITIES table and `abilitiesFor()` autocomplete filter.
 - `src/engine/wincheck.js` — win-condition priority rules.
 - `src/engine/autobalance.js`, `src/scheduler/lifecycle.js` — setup brackets and pre-start validation.

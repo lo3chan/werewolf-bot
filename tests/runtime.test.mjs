@@ -17,6 +17,7 @@ import { computeNextFire } from '../src/scheduler/phases.js';
 import { provisionPlan } from '../src/scheduler/lifecycle.js';
 import { resolveNight } from '../src/engine/resolver.js';
 import { validateSettings } from '../src/social/config.js';
+import { clearLastWords, getLastWords } from '../src/social/lastwords.js';
 
 const GUILD = '111111111111111111';
 
@@ -704,6 +705,51 @@ describe('spec conformance: night outcomes reach Discord', () => {
     assert.match(death, /Avenge me, the Doctor sleeps\./, 'last words are embedded (§6)');
   });
 
+  it('§6 last words persist across a restart (cleared in-memory copy still prints)', async () => {
+    const h = harness();
+    await lobbyWith(h.manager, ['u1', 'u2', 'u3', 'u4', 'u5', 'u6']);
+    await h.manager.start({
+      guildId: GUILD,
+      actorId: 'u1',
+      overrides: { roles: ['wolf', 'seer', 'doctor', 'villager', 'villager', 'villager'] },
+    });
+    const wolf = userWithRole(h.store, 'wolf');
+    const seer = userWithRole(h.store, 'seer');
+    await h.manager.lastwords({ guildId: GUILD, actorId: seer, text: 'Remember the cellar door.' });
+    // Simulate a bot restart: the in-memory store is empty, the DB copy is not.
+    clearLastWords(seer);
+    assert.equal(getLastWords(seer), null);
+    assert.equal(h.store.getGame(`guild:${GUILD}`).settings.lastWordsBy?.[seer], 'Remember the cellar door.');
+    await h.manager.submit({ guildId: GUILD, actorId: wolf, ability: 'maul', targets: [seer] });
+    await h.manager.resolveDawn(GUILD);
+    const announcements = h.io.calls.sends
+      .filter((s) => s.target === 'village-square')
+      .map((s) => s.payload.content ?? '');
+    const death = announcements.find((c) => c.includes(`<@${seer}>`) && c.includes('found dead'));
+    assert.ok(death);
+    assert.match(death, /Remember the cellar door\./);
+  });
+
+  it('§8.2 death revokes the mason lodge and wolf den, granting only the graveyard', async () => {
+    const h = harness();
+    await lobbyWith(h.manager, ['u1', 'u2', 'u3', 'u4', 'u5', 'u6']);
+    await h.manager.start({
+      guildId: GUILD,
+      actorId: 'u1',
+      overrides: { roles: ['wolf', 'mason', 'mason', 'seer', 'villager', 'villager'] },
+    });
+    const wolf = userWithRole(h.store, 'wolf');
+    const mason = userWithRole(h.store, 'mason');
+    await h.manager.submit({ guildId: GUILD, actorId: wolf, ability: 'maul', targets: [mason] });
+    await h.manager.resolveDawn(GUILD);
+    assert.ok(h.io.calls.revoke?.some((r) => r.userId === mason && r.name === 'mason-lodge'),
+      'dead mason is removed from #mason-lodge');
+    assert.ok(h.io.calls.revoke?.some((r) => r.userId === mason && r.name === 'wolf-den'),
+      'dead player loses #wolf-den too');
+    assert.ok(h.io.calls.grants.some((g) => g.userId === mason && g.name === 'graveyard'),
+      'dead player keeps #graveyard');
+  });
+
   it('§4.1 an Alpha Wolf infection converts the target and moves den access', async () => {
     const h = harness();
     await lobbyWith(h.manager, ['u1', 'u2', 'u3', 'u4', 'u5', 'u6']);
@@ -1323,7 +1369,7 @@ describe('regressions: round-6 D1/D2/D3', () => {
 
 // Workstream B: settings that the menu/commands advertise must change something
 // observable. Each test below fails on the pre-fix code (probe receipts in the
-// bug report: three rumors accepted in one day, "tie-revote" closing the day
+// design note: three rumors accepted in one day, "tie-revote" closing the day
 // with no second ballot, forgerMode stored but never sent to the resolver,
 // Collaborator kept out of #wolf-den with the toggle on).
 describe('runtime: every advertised setting changes behaviour', () => {

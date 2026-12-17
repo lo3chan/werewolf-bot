@@ -48,6 +48,7 @@ import { ALIVE_ROLE, DEAD_ROLE, stripAlive_addDead } from '../discord/permission
 import { buildRoleCheckButton, sanitizeWolfRelay, pickDelayMs } from '../discord/interactions.js';
 import { getHelp } from '../social/help.js';
 import { roleBrief, teamLabel } from '../social/briefs.js';
+import { detailedRoleDescription } from '../social/roleDescriptions.js';
 import { canSendRumor, stripPings, rumorRejectionText } from '../social/rumor.js';
 import { setLastWords, getLastWords, clearLastWords, resolveDeathMessage, MAX_LAST_WORDS } from '../social/lastwords.js';
 import { sanitizePlayerText, sanitizeEcho } from '../social/safetext.js';
@@ -174,7 +175,7 @@ export const ABILITIES = Object.freeze({
   betray: { roles: ['white-werewolf'], phase: 'night', target: 'player', everyNights: 3 },
   inspect: { roles: ['seer'], phase: 'night', target: 'player' },
   investigate: { roles: ['detective'], phase: 'night', target: 'three' },
-  heal: { roles: ['doctor'], phase: 'night', target: 'player' },
+  heal: { roles: ['doctor', 'jesus'], phase: 'night', target: 'player' },
   witch: { roles: ['witch'], phase: 'night', target: 'player', oncePerGame: true },
   trap: { roles: ['trapper'], phase: 'night', target: 'none', configKey: 'trapperCharges' },
   revive: { roles: ['shaman'], phase: 'night', target: 'dead', oncePerGame: true },
@@ -256,37 +257,6 @@ function phaseRefusalText(ability, spec) {
 const ABILITY_NOUN = (ability) => ABILITY_REFUSAL_NAME[ability] ?? 'power';
 
 const ROLE_LABEL = (roleId) => getRole(roleId)?.name ?? roleId;
-// Player-facing one-line descriptions for the public pinned role-list post.
-// Keep in sync with ROLES; never include player data or Discord internals.
-const ROLE_DESCRIPTIONS = Object.freeze({
-  'wolf': 'Votes with the pack each night to maul one player and wins at wolf parity.',
-  'wolf-cub': 'A wolf that gives the pack a second maul target on the night after it dies.',
-  'collaborator': 'Wins with the wolves and knows who they are, but appears innocent to inspections.',
-  'wolf-shaman': 'Frames one player each night so inspections read them as a wolf.',
-  'wolf-seer': 'Sniffs one player each night to learn their exact role.',
-  'nightmare-wolf': 'Haunts a player to block their night action, usable every other night.',
-  'alpha-wolf': "Once per game, turns the pack's victim into a wolf instead of killing them.",
-  'silencer-wolf': 'Silences a player for the next day, usable every third night.',
-  'forger-wolf': "Forges a victim's last words or hides their role, twice per game.",
-  'shadow-wolf': "Once per game, makes the day's vote anonymous and doubles every wolf's vote.",
-  'white-werewolf': 'Mauls with the wolves but wins alone, and may betray a wolf on every third night (3, 6, 9...).',
-  'seer': 'Inspects one player each night to learn whether they are a wolf.',
-  'detective': 'Investigates three players each night to learn whether at least one is a wolf.',
-  'doctor': "Heals one player each night, protecting them from the wolves' kill.",
-  'witch': "Once per game, saves the wolves' victim or kills a player with a potion.",
-  'trapper': 'Arms a trap on themself that kills one attacking wolf, once per game.',
-  'shaman': 'Once per game, revives a dead player.',
-  'mason': 'Villagers who know each other and share a private lodge.',
-  'psychic': 'Receives anonymous snippets from the wolf den each night.',
-  'mayor': "A villager whose vote counts twice in the day's hanging poll.",
-  'assassin': 'Once per game, instantly kills a player, then becomes a villager.',
-  'necromancer': 'Can read and speak in the graveyard with the dead while alive.',
-  'drunk': 'Awakens into an unused role from a fixed pool on the third night.',
-  'apprentice': "Inherits their mentor's role when the mentor dies permanently.",
-  'villager': 'A plain villager with no night action who votes during the day.',
-  'tanner': 'Wins alone by dying on the third night.',
-  'arsonist': 'Douses one player each night; if the Arsonist dies, the most recently doused player dies too.',
-});
 const PIN_SLOT_KEYS = Object.freeze({
   poll: 'pinnedPollId',
   story: 'pinnedStoryId',
@@ -607,6 +577,10 @@ export class GameManager {
    * line: if a huge setup overflows, later descriptions are omitted whole.
    */
   _roleListPost(roles) {
+    // The Discord adapter appends a 99-character action reminder (plus a
+    // newline) to every send; reserve that room so the final line is never
+    // sliced by Discord's 2000-character cap.
+    const POST_CAP = 1900;
     const teamOrder = { wolf: 0, village: 1, neutral: 2 };
     const teamLabel = { wolf: 'Wolf team', village: 'Village team', neutral: 'Neutral' };
     const grouped = new Map();
@@ -618,7 +592,9 @@ export class GameManager {
       const role = getRole(base);
       const name = role?.name ?? 'Unknown role';
       const label = mentor ? `${name} (${getRole(mentor)?.name ?? 'Unknown'})` : name;
-      const desc = ROLE_DESCRIPTIONS[base] ?? (role ? 'No description available.' : 'Unknown role.');
+      const desc = role
+        ? detailedRoleDescription(base, { mentor })
+        : 'Unknown role.';
       const entry = grouped.get(label) ?? { label, team: role?.team ?? 'neutral', count: 0, desc };
       entry.count += 1;
       grouped.set(label, entry);
@@ -647,19 +623,19 @@ export class GameManager {
     };
     const withDesc = entries.map(() => true);
     let content = render(withDesc);
-    for (let i = entries.length - 1; content.length > 2000 && i >= 0; i -= 1) {
+    for (let i = entries.length - 1; content.length > POST_CAP && i >= 0; i -= 1) {
       if (withDesc[i]) {
         withDesc[i] = false;
         content = render(withDesc);
       }
     }
-    while (content.length > 2000) {
+    while (content.length > POST_CAP) {
       const lines = content.split('\n');
       if (lines.length <= 1) break;
       lines.pop();
       content = lines.join('\n');
     }
-    return content.length > 2000 ? '**Roles in this game**' : content;
+    return content.length > POST_CAP ? '**Roles in this game**' : content;
   }
 
   /** Best-effort public role list + its own pin slot; never aborts start. */
@@ -1065,6 +1041,8 @@ export class GameManager {
     // §6: last words belong to one game. Clear on every start so a message
     // recorded in a previous game can never be read out for a fresh death.
     for (const id of playerIds) clearLastWords(id);
+    this.store.updateSettings(gameId, { lastWordsBy: {} });
+    this._patchFlags(guildId, { jesusPending: {}, jesusResurrected: {} });
     playerIds.forEach((userId) => {
       const roleId = rolesByUser[userId];
       this.store.setRole(gameId, userId, roleId);
@@ -1245,6 +1223,9 @@ export class GameManager {
     }
     if (ability === 'silence' && me.silencedUntil) return 'Your voice is still bound by the silencer.';
     const flags = game.settings.flags ?? {};
+    if (ability === 'heal' && role === 'jesus' && !flags.jesusResurrected?.[String(userId)]) {
+      return 'You have not risen yet — your healing gift awakens only after you rise from the grave.';
+    }
     const counts = flags.counts ?? {};
     const gameId = this.gameIdFor(guildId);
     const runNight = this._run(game).night ?? 1;
@@ -1324,6 +1305,10 @@ export class GameManager {
     const flags = game.settings.flags ?? {};
     const counts = flags.counts ?? {};
     const runNight = this._run(game).night ?? 1;
+    const actingRole = String(me.role ?? '').split(':')[0];
+    if (ability === 'heal' && actingRole === 'jesus' && !flags.jesusResurrected?.[String(actorId)]) {
+      return { ok: false, content: 'You have not risen yet — your healing gift awakens only after you rise from the grave.' };
+    }
     // A day-time submit on a day-allowed ability belongs to the coming night.
     const night = spec.allowDay === true && game.phase === 'day' ? runNight + 1 : runNight;
     const limit = spec.oncePerGame
@@ -1691,9 +1676,10 @@ export class GameManager {
     // §5.2 steps 10-11: a Shaman revive undoes a death, an Apprentice inherits a
     // permanently dead mentor. Both were returned by the resolver and dropped.
     await this._applyRevives(guildId, out.revived ?? []);
+    const risen = await this._applyJesusResurrections(guildId, night);
     await this._applyPromotions(guildId, out.promotions ?? []);
 
-    const win = out.win?.over ? out.win : checkWin(
+    const win = (out.win?.over && !risen.length) ? out.win : checkWin(
       this._players(guildId).map((p) => ({ id: p.userId, role: String(p.role).split(':')[0], alive: p.alive })),
       { night, deaths: out.deaths },
     );
@@ -1809,12 +1795,63 @@ export class GameManager {
         await this.io.removeRole(r.id, DEAD_ROLE);
         // The dead get #graveyard at death; a revived player must lose it again.
         await this.io.revokeChannel?.(r.id, 'graveyard');
+        const revivedRole = String(r.role ?? this._player(guildId, r.id)?.role ?? '').split(':')[0];
+        if (hasDenAccess(revivedRole)) await this.io.grantChannel(r.id, 'wolf-den');
+        if (revivedRole === 'mason') await this.io.grantChannel(r.id, 'mason-lodge');
         await this.io.send('village-square', { content: `**${this._mention(r.id)} rises again.**` });
         await this.io.dm(r.id, { content: `You were revived as **${r.role ?? 'Villager'}**. Welcome back.` }).catch(() => {});
       } catch (err) {
         this.log.warn?.(`[runtime] revive bookkeeping failed for ${r.id}: ${err?.message ?? err}`);
       }
     }
+  }
+
+  /**
+   * Jesus passive resurrection: at the dawn after the due night, restore the
+   * player with #Alive, revoke #graveyard, and unlock Doctor-style healing.
+   */
+  async _applyJesusResurrections(guildId, night) {
+    const game = this._game(guildId);
+    if (!game) return [];
+    const gameId = this.gameIdFor(guildId);
+    const flags = game.settings.flags ?? {};
+    const pending = flags.jesusPending ?? {};
+    const remaining = { ...pending };
+    const due = [];
+    for (const [uid, dueNight] of Object.entries(pending)) {
+      if (Number(night) < Number(dueNight)) continue;
+      const p = this._player(guildId, uid);
+      if (!p || String(p.role ?? '').split(':')[0] !== 'jesus' || p.alive) {
+        delete remaining[uid];
+        continue;
+      }
+      delete remaining[uid];
+      due.push(uid);
+    }
+    if (!due.length) {
+      if (Object.keys(remaining).length !== Object.keys(pending).length) {
+        this._patchFlags(guildId, { jesusPending: remaining });
+      }
+      return [];
+    }
+    const resurrected = { ...(flags.jesusResurrected ?? {}) };
+    for (const uid of due) resurrected[String(uid)] = night;
+    this._patchFlags(guildId, { jesusPending: remaining, jesusResurrected: resurrected });
+    for (const uid of due) {
+      this.store.setAlive(gameId, uid, true);
+      try {
+        await this.io.assignRole(uid, ALIVE_ROLE);
+        await this.io.removeRole(uid, DEAD_ROLE);
+        await this.io.revokeChannel?.(uid, 'graveyard');
+        await this.io.send('village-square', { content: `**${this._mention(uid)} rises from the grave after three nights.**` });
+        await this.io.dm(uid, {
+          content: 'You have risen again after three nights as **Jesus**. From this night on you may heal one other living player each night, like a Doctor. Use `/act` to choose tonight\'s target.',
+        }).catch(() => {});
+      } catch (err) {
+        this.log.warn?.(`[runtime] jesus resurrection bookkeeping failed for ${uid}: ${err?.message ?? err}`);
+      }
+    }
+    return due;
   }
 
   /** §5.2 step 11 — Apprentice inherits the mentor's role and is told so. */
@@ -1866,7 +1903,7 @@ export class GameManager {
     const forge = forged.find((f) => String(f.target) === String(d.id)) ?? null;
     const roleLabel = ROLE_LABEL(String(d.role ?? dead?.role ?? '').split(':')[0]);
     const mangled = forge?.mode === 'mangle' || forge?.mode === 'Mangle Role Reveal';
-    const customWords = getLastWords(d.id);
+    const customWords = this._game(guildId)?.settings?.lastWordsBy?.[String(d.id)] ?? getLastWords(d.id);
     const msg = resolveDeathMessage(
       {
         id: d.id,
@@ -1903,6 +1940,11 @@ export class GameManager {
       this.store.setAlive(gameId, d.id, false);
       try {
         await stripAlive_addDead(this.io, d.id);
+        // The dead keep only #graveyard -- not the mason lodge or wolf den.
+        if (typeof this.io.revokeChannel === 'function') {
+          await this.io.revokeChannel(d.id, 'wolf-den');
+          await this.io.revokeChannel(d.id, 'mason-lodge');
+        }
         await this.io.grantChannel(d.id, 'graveyard');
       } catch (err) {
         this.log.warn?.(`[runtime] death bookkeeping failed for ${d.id}: ${err?.message ?? err}`);
@@ -1929,6 +1971,20 @@ export class GameManager {
         .send('village-square', { content: lines.join('\n'), allowedMentions: { parse: [] } })
         .catch(() => {});
       this.store.setAlive(gameId, d.id, false);
+
+      // Jesus passive: death schedules a return at the dawn three nights later.
+      const deadRole = String(this._player(guildId, d.id)?.role ?? d.role ?? '').split(':')[0];
+      if (deadRole === 'jesus') {
+        const g = this._game(guildId);
+        const flags = g?.settings?.flags ?? {};
+        if (g && !flags.jesusResurrected?.[String(d.id)] && !flags.jesusPending?.[String(d.id)]) {
+          const dueNight = (this._run(g).night ?? 1) + 3;
+          this._patchFlags(guildId, { jesusPending: { ...(flags.jesusPending ?? {}), [String(d.id)]: dueNight } });
+          await this.io.dm(d.id, {
+            content: `You have fallen, but death will not hold you. You will rise again at the dawn after Night ${dueNight}.`,
+          }).catch(() => {});
+        }
+      }
     }
   }
 
@@ -1972,6 +2028,7 @@ export class GameManager {
         role: String(p.role ?? 'villager').split(':')[0],
         alive: p.alive,
         mentor: this._mentorOf(p.role) ?? settings.mentors?.[p.userId] ?? null,
+        resurrected: Boolean(settings.flags?.jesusResurrected?.[String(p.userId)]),
       })),
       night: this._run(game).night ?? 1,
       config: settings.config ?? {},
@@ -2883,6 +2940,12 @@ export class GameManager {
     if (!clean) return { ok: false, content: 'Last words cannot be empty.' };
     try {
       setLastWords(actorId, clean);
+      // Persist too: the in-memory map dies on restart/deploy, and a will
+      // written before a restart must still be read at death.
+      const prevWords = this._game(guildId)?.settings?.lastWordsBy ?? {};
+      this.store.updateSettings(this.gameIdFor(guildId), {
+        lastWordsBy: { ...prevWords, [String(actorId)]: clean },
+      });
     } catch (err) {
       return { ok: false, content: sanitizeEcho(String(err?.message ?? err), 160) || 'Last words could not be saved.' };
     }

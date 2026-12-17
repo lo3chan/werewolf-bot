@@ -46,6 +46,7 @@ const ROLE_ABILITY = Object.freeze({
   seer: 'inspect',
   detective: 'investigate',
   doctor: 'heal',
+  jesus: 'heal',
   witch: 'witch',
   trapper: 'trap',
   shaman: 'revive',

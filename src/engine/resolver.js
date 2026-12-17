@@ -172,7 +172,8 @@ export function resolveNight(state, actions = {}) {
     for (const h of asArray(actions.heals)) {
       const { actor, target } = h;
       const doc = byId.get(actor);
-      if (!doc || !wasAlive(actor) || doc.role !== 'doctor') { step(5, 'heal-ignored', `${actor} is not a living Doctor.`); continue; }
+      const canHeal = doc && wasAlive(actor) && (doc.role === 'doctor' || (doc.role === 'jesus' && doc.resurrected === true));
+      if (!canHeal) { step(5, 'heal-ignored', `${actor} is not a living Doctor or risen Jesus.`); continue; }
       if (blocked.has(actor)) { step(5, 'heal-blocked', `Doctor ${actor} haunted — heal cancelled.`); continue; }
       if (!wasAlive(target)) { step(5, 'heal-ignored', `Heal target ${target} not alive.`); continue; }
       // §3.1 Doctor consecutive same-target rule.
