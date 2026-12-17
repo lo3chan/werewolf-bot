@@ -768,6 +768,12 @@ export function createRouter({ manager, io, log = console, isAdmin = null, onCon
       const res = await manager.vote({ guildId, voterId: userId, targetId: id.slice(5), messageId: interaction.message?.id ?? null });
       return ephemeral(interaction, res.content);
     }
+    if (id.startsWith('packvote:')) {
+      const res = await manager.submit({
+        guildId, actorId: userId, ability: 'maul', targets: [id.slice('packvote:'.length)],
+      });
+      return ephemeral(interaction, res.content);
+    }
 
     // TASK U1: action panel buttons (witch mode switch, confirm, Change it).
     const act = parseActionComponent(id);
@@ -836,6 +842,12 @@ export function createRouter({ manager, io, log = console, isAdmin = null, onCon
     }
     if (id === 'vote' && value) {
       const res = await manager.vote({ guildId, voterId: interaction.user.id, targetId: value });
+      return ephemeral(interaction, res.content);
+    }
+    if (id === 'packvote' && value) {
+      const res = await manager.submit({
+        guildId, actorId: interaction.user.id, ability: 'maul', targets: [value],
+      });
       return ephemeral(interaction, res.content);
     }
     // TASK U1: action panel target select -> manager.submit, then edit the

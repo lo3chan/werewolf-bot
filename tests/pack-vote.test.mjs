@@ -37,7 +37,7 @@ function fakeIo() {
 }
 
 async function game(roles = ['wolf', 'wolf-cub', 'seer', 'doctor', 'villager']) {
-  const joins = ['u2', 'u3', 'u4', 'u5', 'u6', 'u7'].slice(0, Math.max(0, roles.length - 1));
+  const joins = ['u2', 'u3', 'u4', 'u5', 'u6', 'u7', 'u8', 'u9', 'u10'].slice(0, Math.max(0, roles.length - 1));
   const store = openDb(':memory:');
   const io = fakeIo();
   const manager = new GameManager({
@@ -73,6 +73,14 @@ describe('pack vote in #wolf-den', () => {
     const posts = h.packVote();
     assert.equal(posts.length, 1, 'exactly one pack message (opened at night start)');
     assert.match(posts[0].payload.content, /No vote yet/, 'night start opened the pack poll');
+    // The private wolf-chat opening is told from the pack's perspective, not a
+    // copy of the public village night post.
+    const denLore = h.io.calls.sends.find((s) => s.target === 'wolf-den' && /Wolf den — Night 1/.test(String(s.payload.content ?? '')));
+    assert.ok(denLore, 'wolf-den lore post was sent');
+    assert.match(denLore.payload.content, /belongs to the pack/, 'wolf-perspective lore is distinct');
+    const villageNight = h.io.calls.sends.find((s) => s.target === 'village-square' && /Night 1/.test(String(s.payload.content ?? '')));
+    assert.ok(villageNight, 'public night post was sent');
+    assert.doesNotMatch(villageNight.payload.content, /belongs to the pack/);
     const edits = h.packEdits();
     assert.equal(edits.length, 1, 'the first vote edits the night-start pack message');
     const text = edits.at(-1).payload.content;
@@ -124,6 +132,32 @@ describe('pack vote in #wolf-den', () => {
     assert.equal(res.ok, true, res.content);
     const edited = h.packEdits().at(-1).payload.content;
     assert.match(edited, /Player \d+ \+ Player \d+/, 'both victims are shown');
+  });
+
+  it('night-start pack message carries the same kind of vote menu as the village ballot', async () => {
+    const h = await game();
+    const post = h.packVote()[0].payload;
+    assert.ok(Array.isArray(post.buttons), 'small pack poll uses buttons');
+    assert.ok(!post.select, 'no dropdown when all candidates fit as buttons');
+    const kill = post.buttons.find((b) => b.customId === 'packvote:kill-no-one');
+    assert.ok(kill, 'Kill no one is on the menu');
+    assert.equal(kill.style, 'Success');
+    assert.equal(kill.newRow, true);
+    assert.ok(post.buttons.some((b) => b.customId?.startsWith('packvote:u')), 'player choices are buttons');
+  });
+
+  it('a large living roster gets a dropdown with Kill no one on its own green row', async () => {
+    const roles = ['wolf', 'wolf-cub', 'seer', 'doctor', 'villager', 'villager', 'villager', 'villager', 'villager', 'villager'];
+    const h = await game(roles);
+    const post = h.packVote()[0].payload;
+    assert.ok(post.select, 'dropdown for larger roster');
+    assert.equal(post.select.customId, 'packvote');
+    assert.match(post.select.placeholder, /maul/i);
+    assert.equal(post.select.options.length, h.manager._alive(GUILD).length);
+    assert.ok(post.select.options.every((o) => o.value && o.label));
+    assert.deepEqual(post.buttons.map((b) => b.customId), ['packvote:kill-no-one']);
+    assert.equal(post.buttons[0].style, 'Success');
+    assert.equal(post.buttons[0].newRow, true);
   });
 
   it('a fresh night starts a fresh pack message', async () => {

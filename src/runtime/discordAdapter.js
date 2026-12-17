@@ -779,8 +779,14 @@ export function createDiscordAdapter({ client, guildId, log = console }) {
       // An edit REPLACES components wholesale, so an absent `buttons` used to
       // erase the lobby's Join/Start row on the first refresh.
       const body = { content: String(payload.content ?? '').slice(0, 2000) };
-      if (payload.components !== undefined || payload.buttons !== undefined) {
-        body.components = payload.components ?? toComponents(payload.buttons ?? []);
+      if (payload.components !== undefined || payload.buttons !== undefined || payload.select !== undefined) {
+        let components = payload.components ?? toComponents(payload.buttons ?? []);
+        if (payload.select) {
+          if (components.length >= 5) components = components.slice(0, 4);
+          else components = [...components];
+          components.unshift(toSelectRow(payload.select));
+        }
+        body.components = components;
       }
       body.allowedMentions = payload.allowedMentions ?? { parse: ['roles'], users: [] };
       const embed = toEmbed(payload.embed);

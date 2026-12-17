@@ -1109,6 +1109,9 @@ export class GameManager {
       { kind: 'game-start', night: startPhase === 'night' ? 1 : 0, players: playerIds.length, deaths: [], phase: startPhase },
       guildId,
     );
+    const wolfLore = startPhase === 'night'
+      ? await this._narrate({ kind: 'wolf-den', night: 1 }, guildId).catch(() => '')
+      : null;
     const startNextAt = when(next.fireAt);
     await this._sendStory(guildId, {
       content: startPhase === 'day'
@@ -1119,7 +1122,7 @@ export class GameManager {
     if (startPhase === 'day') {
       await this._openVote(guildId).catch(() => {});
     } else {
-      await this._postWolfDenNight(guildId, 1, summary);
+      await this._postWolfDenNight(guildId, 1, wolfLore || summary);
       await this._refreshPackVote(guildId).catch(() => {});
     }
 
@@ -1494,6 +1497,10 @@ export class GameManager {
       ids.add(a.actorId);
       for (const t of a.payload?.targets ?? []) if (String(t) !== KILL_NO_ONE_ID) ids.add(t);
     }
+    // The wolf-chat menu mirrors the village ballot: every living player can be
+    // picked, and Kill no one sits alone on its own green row.
+    const aliveIds = this._alive(guildId).map((p) => p.userId).filter((id) => String(id) !== KILL_NO_ONE_ID);
+    if (game.phase === 'night') for (const id of aliveIds) ids.add(id);
     const names = typeof this.io.displayNames === 'function'
       ? await this.io.displayNames([...ids]).catch(() => ({}))
       : {};
@@ -1526,12 +1533,37 @@ export class GameManager {
     }
 
     const content = lines.join('\n').slice(0, 1900);
+    let menu = { buttons: [] };
+    if (game.phase === 'night' && aliveIds.length) {
+      const labelOf = (id, i) => (names[id] ? String(names[id]).slice(0, 80) : `Candidate ${i + 1}`);
+      const killNoOne = {
+        customId: `packvote:${KILL_NO_ONE_ID}`, label: 'Kill no one', style: 'Success', newRow: true,
+      };
+      const useSelect = aliveIds.length > 8;
+      menu = useSelect
+        ? {
+            select: {
+              customId: 'packvote',
+              placeholder: 'Vote to maul a player',
+              options: aliveIds.slice(0, 25).map((id, i) => ({ label: labelOf(id, i), value: id })),
+            },
+            buttons: [killNoOne],
+          }
+        : {
+            buttons: [
+              ...aliveIds.map((id, i) => ({
+                customId: `packvote:${id}`, label: labelOf(id, i), style: 'Secondary',
+              })),
+              killNoOne,
+            ],
+          };
+    }
     const run = this._run(game);
     try {
       if (run.packMessageId) {
-        await this.io.editMessage('wolf-den', run.packMessageId, { content });
+        await this.io.editMessage('wolf-den', run.packMessageId, { content, ...menu });
       } else {
-        const messageId = await this.io.send('wolf-den', { content });
+        const messageId = await this.io.send('wolf-den', { content, ...menu });
         this._patchRun(guildId, { packMessageId: messageId });
       }
     } catch (err) {
@@ -2106,7 +2138,7 @@ export class GameManager {
   /**
    * Night-start ping + lore in #wolf-den. Pings the living wolf team only and
    * limits allowedMentions to those user ids (no @everyone or role pings).
-   * `lore` is the night prose already generated for the public post.
+   * `lore` is the private wolf-perspective prose (distinct from the public post).
    */
   async _postWolfDenNight(guildId, night, lore) {
     try {
@@ -2418,6 +2450,7 @@ export class GameManager {
     const nextNight = night + 1;
     let announced = true;
     let nightPending = null;
+    let wolfPending = null;
     let win = null;
     const aliveSnapshot = () =>
       this._players(guildId).map((p) => ({ id: p.userId, role: String(p.role).split(':')[0], alive: p.alive }));
@@ -2475,6 +2508,7 @@ export class GameManager {
       ).catch(() => '');
       if (!win?.over) {
         nightPending = this._narrate({ kind: 'night', night: nextNight }, guildId).catch(() => '');
+        wolfPending = this._narrate({ kind: 'wolf-den', night: nextNight }, guildId).catch(() => '');
       }
       const hangingSummary = await hangingPending;
       // A concurrent cancel/end may have removed the game while we awaited.
@@ -2497,6 +2531,7 @@ export class GameManager {
       if (!win?.over) {
         nightPending = this._narrate({ kind: 'night', night: nextNight }, guildId).catch(() => '');
         noHangingPending = this._narrate({ kind: 'no-hanging', night: nextNight }, guildId).catch(() => '');
+        wolfPending = this._narrate({ kind: 'wolf-den', night: nextNight }, guildId).catch(() => '');
       }
       const noHangingSummary = noHangingPending ? await noHangingPending : '';
       const freshDay = this._game(guildId);
@@ -2523,6 +2558,7 @@ export class GameManager {
     // Await the nightfall prose BEFORE mutating phase/timer, then re-check that
     // nobody cancelled or ended the game while we waited.
     const nightSummary = nightPending ? await nightPending : '';
+    const wolfSummary = wolfPending ? await wolfPending : '';
     const fresh = this._game(guildId);
     if (!fresh || fresh.phase !== 'day') {
       return { ok: false, content: 'The game ended while the day was resolving.' };
@@ -2554,7 +2590,7 @@ export class GameManager {
       content: withNarration(`${this._ping('alive')}**Night ${nextNight} begins.**${dawnWhen ? ` Dawn breaks ${dawnWhen}.` : ''}`, nightSummary),
       allowedMentions: this._pingAllowed('alive'),
     });
-    await this._postWolfDenNight(guildId, nextNight, nightSummary);
+    await this._postWolfDenNight(guildId, nextNight, wolfSummary || nightSummary);
     await this._refreshPackVote(guildId).catch(() => {});
     const dropped = !announced || !nightPosted;
     return {

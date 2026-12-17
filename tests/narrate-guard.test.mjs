@@ -100,7 +100,7 @@ describe('runtime narration guard: prompt echo is never posted', () => {
     assert.ok(content.endsWith(expected), `expected static template prose, got: ${content}`);
 
     const rejectWarns = h.warns.filter((w) => w.startsWith('[narrate] rejected AI summary:'));
-    assert.equal(rejectWarns.length, 1, 'one warn per rejected event');
+    assert.equal(rejectWarns.length, 2, 'one warn per rejected narrator event (public + wolf lore)');
   });
 
   it('dawn: the posted announcement uses static prose, not the echo', async () => {

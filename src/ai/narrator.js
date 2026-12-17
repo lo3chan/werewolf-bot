@@ -197,6 +197,15 @@ export function buildSystemPrompt(theme = 'Gothic Village', kind = null, phase =
       PROMPT_FORMAT_TAIL,
     ].join(' ');
   }
+  if (kind === 'wolf-den') {
+    return [
+      base,
+      'Write a short atmospheric scene from INSIDE the wolf pack\'s den as night falls — seen from the pack\'s hungry perspective: teeth, claws, the scent of sleeping villagers, whispered plans for the hunt (under 120 words).',
+      'This is the private wolf-chat version and must feel clearly different from the public village night post: intimate, predatory, and conspiratorial rather than a calm description of the village.',
+      'SPOILER RULES: Do NOT mention any player names, any roles, or who voted for whom; do not quote or invent wolf-chat messages.',
+      PROMPT_FORMAT_TAIL,
+    ].join(' ');
+  }
   if (kind === 'game-end') {
     return [
       base,
@@ -336,6 +345,11 @@ export function redactForAI(fullEvent = {}) {
   if (kind === 'night') {
     return { night: safeCount(src.night ?? src.nights ?? 0) };
   }
+  if (kind === 'wolf-den') {
+    // Wolf-chat lore is a private parallel scene: no player/death data is
+    // forwarded, only the night number for the static line.
+    return { night: safeCount(src.night ?? src.nights ?? 0) };
+  }
   if (kind === 'no-hanging') {
     // A no-hanging day carries no death and no role reveal: keep the six-key
     // allowlist shape but never forward deaths/last words even if supplied.
@@ -456,6 +470,11 @@ export function renderStaticTemplate(redacted = {}, theme = 'Gothic Village') {
       const n = safeCount(ctx.night);
       const label = Number.isInteger(n) && n > 0 ? `Night ${n}` : 'Night';
       return `${label} begins over the village. Doors bolt shut and the wolves wake in the dark.`;
+    }
+    if (kind === 'wolf-den') {
+      const n = safeCount(ctx.night);
+      const label = Number.isInteger(n) && n > 0 ? `Night ${n}` : 'Night';
+      return `${label} belongs to the pack. In the den the air is thick with hunger; claws flex against the dark earth and the sleeping village is a row of warm shutters waiting to be tested. Teeth flash in the gloom, a plan passes from muzzle to muzzle, and the hunt slips out into the night.`;
     }
     if (kind === 'game-end') {
       const outcomeText = GAME_END_LINES.get(ctx.outcome) ?? 'The game is over.';
