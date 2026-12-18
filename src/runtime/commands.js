@@ -68,7 +68,7 @@ export function buildCommands() {
     act,
     new SlashCommandBuilder().setName('rumor').setDescription('Spread an anonymous rumor in the village').setDMPermission(true)
       .addStringOption((o) => o.setName('text').setDescription('What the village hears').setRequired(true).setMaxLength(500)),
-    new SlashCommandBuilder().setName('lastwords').setDescription('Dead players: leave a parting message').setDMPermission(true)
+    new SlashCommandBuilder().setName('lastwords').setDescription('Living players: record your parting message for when you die').setDMPermission(true)
       .addStringOption((o) => o.setName('text').setDescription('Your last words').setRequired(true).setMaxLength(MAX_LAST_WORDS)),
     new SlashCommandBuilder().setName('help').setDescription('Role compendium').setDMPermission(true)
       .addStringOption((o) => o.setName('role').setDescription('Role to look up').setRequired(false).setAutocomplete(true)),

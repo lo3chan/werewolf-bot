@@ -1010,6 +1010,49 @@ describe('regressions: a failed Discord write cannot brick the game', () => {
     const timer = h.store.getTimer(`guild:${GUILD}`);
     assert.ok(timer && timer.nextPhase === 'night', 'the next transition must still be armed');
   });
+
+  it('a select ballot rejected by Discord falls back to buttons and still opens', async () => {
+    const h = harness();
+    await lobbyWith(h.manager, ['u1', 'u2', 'u3', 'u4', 'u5', 'u6', 'u7', 'u8', 'u9', 'u10']);
+    const started = await h.manager.start({
+      guildId: GUILD,
+      actorId: 'u1',
+      overrides: { roles: ['wolf', 'seer', 'doctor', 'villager', 'villager', 'villager', 'villager', 'villager', 'villager', 'villager'] },
+    });
+    assert.equal(started.ok, true, started.content);
+    const realSend = h.io.send;
+    h.io.send = async (target, payload) => {
+      if (target === 'village-square' && payload.select) throw new Error('Discord 400: invalid select component');
+      return realSend.call(h.io, target, payload);
+    };
+    const res = await h.manager.resolveDawn(GUILD);
+    assert.equal(res.ok, true);
+    const poll = h.io.calls.sends.filter((s) => s.payload.embed?.title === 'Hanging Vote').at(-1);
+    assert.ok(poll, 'the ballot must post through the button fallback');
+    assert.equal(poll.payload.select, undefined);
+    assert.ok(poll.payload.buttons.some((b) => b.customId.startsWith('vote:')), 'button ballot carries the candidates');
+    assert.ok(h.manager._run(h.manager._game(GUILD)).pollMessageId, 'the live poll id is recorded');
+  });
+
+  it('a failed ballot schedules automatic recovery and posts once Discord returns', async () => {
+    const h = harness();
+    await lobbyWith(h.manager, ['u1', 'u2', 'u3', 'u4', 'u5', 'u6']);
+    await h.manager.start({ guildId: GUILD, actorId: 'u1' });
+    const realSend = h.io.send;
+    let broken = true;
+    h.io.send = async (target, payload) => {
+      if (broken && target === 'village-square') throw new Error('Discord 500: upstream error');
+      return realSend.call(h.io, target, payload);
+    };
+    await h.manager.resolveDawn(GUILD);
+    const scheduled = h.timers.splice(0).map((t) => t.ms);
+    assert.deepEqual(scheduled, [30000, 120000, 300000, 900000], 'ballot recovery timers are armed');
+    broken = false;
+    const recovered = await h.manager.recoverDayPoll(GUILD);
+    assert.equal(recovered, true);
+    const poll = h.io.calls.sends.filter((s) => s.payload.embed?.title === 'Hanging Vote').at(-1);
+    assert.ok(poll, 'recovery posts the missing ballot');
+  });
 });
 
 describe('regressions: Wolf Cub bonus maul (§4.1)', () => {

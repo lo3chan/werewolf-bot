@@ -237,9 +237,9 @@ const COMMAND_META = {
   },
   lastwords: {
     usage: '/lastwords text:<message>',
-    summary: 'Leave one parting message after you die (500 characters max).',
-    short: 'dead players leave one parting message.',
-    who: 'Player (dead)',
+    summary: 'Record your last words while you are alive (1,000 characters max). The village reads them when you die.',
+    short: 'record your last words while alive.',
+    who: 'Player (alive)',
     example: '/lastwords text:It was the butler.',
   },
   help: {
@@ -433,7 +433,8 @@ function generalSections(settings, nowMs = Date.now()) {
     '2. **`/myrole`** privately shows your role and what you can do.',
     '3. **Day**: vote in the #village-square ballot.',
     '4. **Night**: `/act` opens your action panel.',
-    '5. **Dead**: talk in #graveyard and leave one `/lastwords` message.',
+    '5. **Before death**: `/lastwords` written while alive is read when you die.',
+    '6. **Dead**: talk in #graveyard; no voting or acting.',
   ];
 
   const nextTimes = nextPhaseTimes(nowMs, morningRaw, nightRaw, zone);
@@ -462,7 +463,7 @@ function generalSections(settings, nowMs = Date.now()) {
   ];
 
   const rolesLines = [
-    `There are ${ALL_ROLES.length} roles. Run \`/help role:<name>\` for any role guide (autocomplete suggests names as you type, e.g. \`/help role:seer\`), or \`/help <command>\` for any command.`,
+    `There are ${ALL_ROLES.length} roles. Run \`/help role:<name>\` for a role guide (e.g. \`/help role:seer\`), or \`/help <command>\` for a command.`,
   ];
 
   const playerLines = PLAYER_COMMANDS.filter((name) => COMMAND_META[name]).map(

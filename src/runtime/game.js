@@ -1779,7 +1779,16 @@ export class GameManager {
       if (poll?.messageId) this._patchRun(guildId, { pollMessageId: poll.messageId, pollChannelId: poll.channelId });
     } catch (err) {
       this.log.error?.(`[runtime] ${guildId}: hanging poll failed to post: ${err?.message ?? err}`);
-      await this.io.send('village-square', { content: '⚠️ The ballot failed to post. An admin can run `/game cancel` or wait for Night Start.' }).catch(() => {});
+      await this.io.send('village-square', { content: '⚠️ The ballot failed to post. Retrying automatically — an admin can also wait for Night Start.' }).catch(() => {});
+      // Keep trying in the background: a single Discord failure must not leave
+      // the village without a ballot until the next deploy or Night Start.
+      for (const delay of [30000, 120000, 300000, 900000]) {
+        this.setTimeoutFn(() => {
+          const g = this._game(guildId);
+          if (!g || g.phase !== 'day' || this._run(g).pollMessageId) return;
+          this.recoverDayPoll(guildId).catch((e) => this.log?.warn?.(`[runtime] ballot retry failed: ${e?.message ?? e}`));
+        }, delay);
+      }
     }
     this.onSchedule?.(guildId);
     return { ok: true, content: `Night ${night} resolved: ${out.deaths.length} death(s).` };
@@ -2433,26 +2442,56 @@ export class GameManager {
     };
     const openingRun = { ...this._run(game), pollVotes: {}, pollWeights: poll.weights };
     const openingView = this._hangingTally(guildId, game, { run: openingRun });
-    const messageId = await this.io.send('village-square', {
+    const selectPayload = {
       content: this._ballotContent(true, game),
       allowedMentions: this._pingAllowed('alive'),
-      ...(useSelect
-        ? {
-            select: {
-              customId: 'vote',
-              placeholder: 'Vote to hang a player',
-              options: playerOptions.map((id, i) => ({ label: labelOf(id, i), value: id })),
-            },
-            buttons: [killNoOneButton],
-          }
-        : {
-            buttons: [
-              ...playerOptions.map((id, i) => ({ customId: `vote:${id}`, label: labelOf(id, i), style: 'Secondary' })),
-              killNoOneButton,
-            ],
-          }),
+      select: {
+        customId: 'vote',
+        placeholder: 'Vote to hang a player',
+        options: playerOptions.map((id, i) => ({ label: labelOf(id, i), value: id })),
+      },
+      buttons: [killNoOneButton],
       embed: { title: 'Hanging Vote', description: openingView.description, fields: [] },
-    });
+    };
+    const buttonPayload = {
+      content: this._ballotContent(true, game),
+      allowedMentions: this._pingAllowed('alive'),
+      buttons: [
+        ...playerOptions.map((id, i) => ({ customId: `vote:${id}`, label: labelOf(id, i), style: 'Secondary' })),
+        killNoOneButton,
+      ],
+      embed: { title: 'Hanging Vote', description: openingView.description, fields: [] },
+    };
+    const sendBallot = async (payload, delays = [500, 1500, 4000]) => {
+      let lastErr = null;
+      for (let attempt = 0; attempt <= delays.length; attempt++) {
+        try {
+          const id = await this.io.send('village-square', payload);
+          if (id) return id;
+          lastErr = new Error('Discord returned no message id for the hanging poll');
+        } catch (err) {
+          lastErr = err;
+          this.log?.warn?.(`[runtime] ballot send attempt ${attempt + 1} failed: ${err?.message ?? err}`);
+        }
+        if (attempt < delays.length) await new Promise((resolve) => setTimeout(resolve, delays[attempt]));
+      }
+      throw lastErr ?? new Error('The hanging poll could not be posted.');
+    };
+    let messageId;
+    try {
+      // Try a select menu once; retrying an invalid component payload is futile.
+      messageId = await sendBallot(useSelect ? selectPayload : buttonPayload, useSelect ? [] : undefined);
+    } catch (err) {
+      if (!useSelect) throw err;
+      // A select menu can be rejected while plain buttons are accepted. With at
+      // most 24 candidates + Kill No One the whole ballot fits in button rows.
+      if (playerOptions.length + 1 <= 25) {
+        this.log?.warn?.('[runtime] ballot select failed — retrying with buttons');
+        messageId = await sendBallot(buttonPayload);
+      } else {
+        messageId = await sendBallot(selectPayload);
+      }
+    }
     this._patchRun(guildId, {
       pollVotes: {},
       pollChannelId: 'village-square',
@@ -2935,7 +2974,7 @@ export class GameManager {
     // §6: "Players can set/edit their death message anytime while @Alive."
     // The old gate was inverted — it refused the living and accepted the dead,
     // so nothing was ever recorded by the time the announcement posted.
-    if (!me.alive) return { ok: false, content: 'You are dead — those words were already read.' };
+    if (!me.alive) return { ok: false, content: 'You are already dead — last words must be recorded while you are alive. You can still talk in #graveyard.' };
     const clean = String(text ?? '').trim();
     if (!clean) return { ok: false, content: 'Last words cannot be empty.' };
     try {
