@@ -30,7 +30,7 @@
 
 import { checkWin } from './wincheck.js';
 import { apprenticeMentorOf } from './autobalance.js';
-import { detectsAsWolf, hasDenAccess, isBetrayNight } from './roles.js';
+import { detectsAsWolf, hasDenAccess, isBetrayNight, isWolfTeamMember } from './roles.js';
 
 // §8.2 "Drunk Pool Exhaustion": awaken into a random *unallocated*
 // Village/Neutral role; if every pool role is already in play -> Villager.
@@ -220,7 +220,7 @@ export function resolveNight(state, actions = {}) {
         step(6, 'infect-failed', `Alpha ${alphaId} haunted — infection cancelled, no maul fallback.`);
       } else if (!wasAlive(target)) {
         step(6, 'infect-failed', `Infect target ${target} not alive.`);
-      } else if (byId.get(target).role === 'white-werewolf' || hasDenAccess(byId.get(target).role)) {
+      } else if (isWolfTeamMember(byId.get(target).role)) {
         step(6, 'infect-failed', `Infect target ${target} already wolf-aligned — no effect.`);
       } else if (armed.has(target)) {
         // §5.2 st6: infecting an armed Trapper fails and Alpha dies.

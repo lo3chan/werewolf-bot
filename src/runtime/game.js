@@ -41,7 +41,7 @@ import {
 import { resolveNight } from '../engine/resolver.js';
 import { checkWin } from '../engine/wincheck.js';
 import { autoBalance, validateSetup, apprenticeMentorOf } from '../engine/autobalance.js';
-import { ROLES, getRole, isPackKiller, hasDenAccess, isBetrayNight } from '../engine/roles.js';
+import { ROLES, getRole, isPackKiller, hasDenAccess, isBetrayNight, isWolfTeamMember } from '../engine/roles.js';
 import { buildHangingPoll, resolveHangingPoll, applyEclipse, KILL_NO_ONE_ID, KILL_NO_ONE_LABEL } from '../discord/polls.js';
 import { generateSummary, renderStaticTemplate, redactForAI, plainDisplayName, safeTheme } from '../ai/narrator.js';
 import { ALIVE_ROLE, DEAD_ROLE, stripAlive_addDead } from '../discord/permissions.js';
@@ -1390,6 +1390,12 @@ export class GameManager {
         if (t === actorId && ability !== 'trap') return { ok: false, content: "You can't target yourself — pick someone else." };
         if ((spec.target === 'player' || spec.target === 'three') && !tp.alive) return { ok: false, content: `<@${t}> is dead — choose someone among the living.` };
         if (spec.target === 'dead' && tp.alive) return { ok: false, content: `<@${t}> is still alive — the revival rite only reaches the dead.` };
+        if (ability === 'infect') {
+          const tr = String(tp.role ?? '').split(':')[0];
+          if (isWolfTeamMember(tr)) {
+            return { ok: false, content: `<@${t}> is already on the Wolf side — the infection can only turn a non-wolf.` };
+          }
+        }
       }
       if (new Set(targets).size !== targets.length) return { ok: false, content: 'Pick different players — the same target cannot be chosen twice.' };
     }

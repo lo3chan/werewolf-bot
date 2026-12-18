@@ -105,6 +105,22 @@ describe('lifetime limits: one-per-game / charged abilities', () => {
     assert.match(second.content, /has no uses left this game \(1 per game\)/);
   });
 
+  it('alpha cannot infect another wolf or wolf-aligned player', async () => {
+    const h = await startGame(['alpha-wolf', 'wolf', 'collaborator', 'seer', 'villager', 'villager']);
+    const alpha = userWithRole(h.store, 'alpha-wolf');
+    const wolf = userWithRole(h.store, 'wolf');
+    const collab = userWithRole(h.store, 'collaborator');
+    setNight(h, 1);
+
+    for (const [target, label] of [[wolf, 'wolf'], [collab, 'collaborator']]) {
+      const res = await submit(h, alpha, 'infect', [target]);
+      assert.equal(res.ok, false, `${label} must be refused`);
+      assert.match(res.content, /already on the Wolf side/);
+      assert.equal(h.store.getAction(KEY, 1, 'infect', alpha), null, `${label} attempt stores no action`);
+      assert.equal(h.store.getGame(KEY).settings.flags.counts?.[`infect:${alpha}`] ?? 0, 0, `${label} attempt burns no charge`);
+    }
+  });
+
   it('/forge allows 2 per game and the same-night repeat does not burn a charge', async () => {
     const h = await startGame(['forger-wolf', 'wolf', 'seer', 'villager', 'villager', 'villager']);
     const forger = userWithRole(h.store, 'forger-wolf');

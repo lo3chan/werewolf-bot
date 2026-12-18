@@ -5,7 +5,7 @@
 // and `act:*` / `actgo:*` / `actmode:*` component ids back into manager.submit.
 // The typed `player:<name>` commands remain first-class (DM fallback, overflow).
 
-import { getRole } from '../engine/roles.js';
+import { getRole, isWolfTeamMember } from '../engine/roles.js';
 import { KILL_NO_ONE_ID, KILL_NO_ONE_LABEL } from '../discord/polls.js';
 
 /** ability -> panel control kind. Must cover every key in game.js ABILITIES. */
@@ -125,11 +125,20 @@ const ABILITY_SWITCH_LABEL = Object.freeze({
 
 function candidateList(players, ability) {
   const list = (players ?? []).map((p) => {
-    if (typeof p === 'string') return { userId: p, alive: true };
-    return { userId: p?.userId ?? p?.id ?? null, alive: p?.alive !== false && p?.alive !== 0 };
+    if (typeof p === 'string') return { userId: p, alive: true, role: null };
+    return {
+      userId: p?.userId ?? p?.id ?? null,
+      alive: p?.alive !== false && p?.alive !== 0,
+      role: p?.role ? String(p.role).split(':')[0] : null,
+    };
   }).filter((p) => p.userId);
   // Dead players are never options — except /revive, whose target is a corpse.
-  return ability === 'revive' ? list.filter((p) => !p.alive) : list.filter((p) => p.alive);
+  const usable = ability === 'revive' ? list.filter((p) => !p.alive) : list.filter((p) => p.alive);
+  // The Alpha's infection turns a non-wolf; wolf-aligned players are not valid
+  // targets. Role is only present when callers pass store player rows; plain-id
+  // panel tests keep the full list and submit() is still the authoritative guard.
+  if (ability === 'infect') return usable.filter((p) => !p.role || !isWolfTeamMember(p.role));
+  return usable;
 }
 
 function pendingIds(pending) {
