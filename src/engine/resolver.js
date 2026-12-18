@@ -337,6 +337,7 @@ export function resolveNight(state, actions = {}) {
       const me = byId.get(s.actor);
       if (!me || !wasAlive(s.actor) || me.role !== 'wolf-seer') { step(8, 'sniff-ignored', `${s.actor} is not a living Wolf Seer.`); continue; }
       if (blocked.has(s.actor)) { step(8, 'sniff-blocked', `Wolf Seer ${s.actor} haunted — no result.`); continue; }
+      if (!wasAlive(s.target)) { step(8, 'sniff-ignored', `Sniff target ${s.target} not alive.`); continue; }
       results.wolfSeer[s.target] = byId.get(s.target)?.role ?? 'Unknown'; // exact role, framing irrelevant
       step(8, 'sniff', `Wolf Seer ${s.actor} sniffed ${s.target}: ${results.wolfSeer[s.target]}.`);
     }
@@ -344,12 +345,18 @@ export function resolveNight(state, actions = {}) {
       const me = byId.get(s.actor);
       if (!me || !wasAlive(s.actor) || me.role !== 'seer') { step(8, 'inspect-ignored', `${s.actor} is not a living Seer.`); continue; }
       if (blocked.has(s.actor)) { step(8, 'inspect-blocked', `Seer ${s.actor} haunted — no result.`); continue; }
+      if (!wasAlive(s.target)) { step(8, 'inspect-ignored', `Inspect target ${s.target} not alive.`); continue; }
       results.seer[s.target] = verdict(s.target);
       step(8, 'inspect', `Seer ${s.actor} inspected ${s.target}: ${results.seer[s.target]}.`);
     }
-    for (const inv of asArray(actions.investigates)) {      const me = byId.get(inv.actor);
+    for (const inv of asArray(actions.investigates)) {
+      const me = byId.get(inv.actor);
       if (!me || !wasAlive(inv.actor) || me.role !== 'detective') { step(8, 'investigate-ignored', `${inv.actor} is not a living Detective.`); continue; }
       if (blocked.has(inv.actor)) { step(8, 'investigate-blocked', `Detective ${inv.actor} haunted — no result.`); continue; }
+      if (!Array.isArray(inv.targets) || inv.targets.length === 0 || !inv.targets.every((t) => wasAlive(t))) {
+        step(8, 'investigate-ignored', `Detective ${inv.actor} named a dead or invalid target — no result.`);
+        continue;
+      }
       const yes = inv.targets.some((t) => verdict(t) === 'Wolf');
       for (const t of inv.targets) results.detective[t] = yes ? 'Yes' : 'No';
       step(8, 'investigate', `Detective ${inv.actor} on [${inv.targets.join(', ')}]: ${yes ? 'Yes' : 'No'}.`);

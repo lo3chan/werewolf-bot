@@ -1388,7 +1388,7 @@ export class GameManager {
         const tp = this._player(guildId, t);
         if (!tp) return { ok: false, content: `<@${t}> is not in this game — pick someone who is playing.` };
         if (t === actorId && ability !== 'trap') return { ok: false, content: "You can't target yourself — pick someone else." };
-        if (spec.target === 'player' && !tp.alive) return { ok: false, content: `<@${t}> is dead — choose someone among the living.` };
+        if ((spec.target === 'player' || spec.target === 'three') && !tp.alive) return { ok: false, content: `<@${t}> is dead — choose someone among the living.` };
         if (spec.target === 'dead' && tp.alive) return { ok: false, content: `<@${t}> is still alive — the revival rite only reaches the dead.` };
       }
       if (new Set(targets).size !== targets.length) return { ok: false, content: 'Pick different players — the same target cannot be chosen twice.' };

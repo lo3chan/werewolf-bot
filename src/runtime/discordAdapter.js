@@ -428,7 +428,8 @@ export function createDiscordAdapter({ client, guildId, log = console }) {
               SendMessages: false,
               CreatePublicThreads: false,
               CreatePrivateThreads: false,
-            }, { reason: 'Werewolf: #village-square public read-only on reuse (no user threads)' })
+              ManageThreads: false,
+            }, { reason: 'Werewolf: #village-square public read-only on reuse (no user threads, no thread listing)' })
             .catch(() => {});
           await existing.permissionOverwrites
             .edit(alive.id, {
@@ -436,7 +437,8 @@ export function createDiscordAdapter({ client, guildId, log = console }) {
               SendMessages: true,
               CreatePublicThreads: false,
               CreatePrivateThreads: false,
-            }, { reason: 'Werewolf: @Alive may write in #village-square (no user threads)' })
+              ManageThreads: false,
+            }, { reason: 'Werewolf: @Alive may write in #village-square (no user threads, no thread listing)' })
             .catch(() => {});
         } else {
           await existing.permissionOverwrites
@@ -457,6 +459,11 @@ export function createDiscordAdapter({ client, guildId, log = console }) {
             // Readable by the whole server, read-only for @everyone; @Alive
             // (the players in the running game) talk here. Nobody may open
             // threads in the village square: bot secret rooms live under it.
+            // ManageThreads is ALSO denied: Discord lets anyone holding that
+            // permission discover every private thread in the channel, even
+            // if they are not a member. Denying it here blocks moderator roles
+            // (Judge/Senator/etc.) from browsing the secret rooms; only
+            // server Administrators bypass channel overwrites.
             {
               id: g.id,
               allow: [PermissionFlagsBits.ViewChannel],
@@ -464,6 +471,7 @@ export function createDiscordAdapter({ client, guildId, log = console }) {
                 PermissionFlagsBits.SendMessages,
                 PermissionFlagsBits.CreatePublicThreads,
                 PermissionFlagsBits.CreatePrivateThreads,
+                PermissionFlagsBits.ManageThreads,
               ],
             },
             {
@@ -472,6 +480,7 @@ export function createDiscordAdapter({ client, guildId, log = console }) {
               deny: [
                 PermissionFlagsBits.CreatePublicThreads,
                 PermissionFlagsBits.CreatePrivateThreads,
+                PermissionFlagsBits.ManageThreads,
               ],
             },
           ]
@@ -497,9 +506,11 @@ export function createDiscordAdapter({ client, guildId, log = console }) {
     /**
      * Spec 1.2 secret rooms are PRIVATE THREADS under the one public channel
      * (#village-square), not channels of their own. Discord hides a private
-     * thread from everyone who is not a member - including a server owner and
-     * an Administrator, who still see the parent channel in their sidebar but
-     * never the thread. `invitable: false` stops members adding anyone else.
+     * thread from non-members EXCEPT anyone with ManageThreads - and an
+     * Administrator has every permission, including ManageThreads. The parent
+     * channel therefore explicitly denies ManageThreads for @everyone and
+     * @Alive, so only server Administrators (who bypass overwrites) can list
+     * the threads. `invitable: false` stops members adding anyone else.
      * Falls back to the legacy private channel when the guild cannot have
      * private threads (needs Boost Tier 2) or the create call is rejected.
      */

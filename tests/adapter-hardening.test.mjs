@@ -207,11 +207,15 @@ describe('adapter: #village-square is public read-only, writable by @Alive', () 
     const everyone = opts.permissionOverwrites.find((o) => o.id === 'guild-1');
     assert.ok(everyone.allow.includes(PermissionFlagsBits.ViewChannel), 'everyone can see the village');
     assert.ok(everyone.deny.includes(PermissionFlagsBits.SendMessages), 'everyone else is read-only');
+    assert.ok(everyone.deny.includes(PermissionFlagsBits.ManageThreads), 'everyone loses ManageThreads so private secret threads cannot be browsed');
+    assert.ok(everyone.deny.includes(PermissionFlagsBits.CreatePublicThreads));
+    assert.ok(everyone.deny.includes(PermissionFlagsBits.CreatePrivateThreads));
     assert.ok(!everyone.deny.includes(PermissionFlagsBits.ViewChannel), 'not hidden from the server');
     const alive = opts.permissionOverwrites.find((o) => o.id === 'role-alive');
     assert.ok(alive, '@Alive gets its own overwrite');
     assert.ok(alive.allow.includes(PermissionFlagsBits.SendMessages), 'alive players can talk');
     assert.ok(alive.allow.includes(PermissionFlagsBits.ViewChannel));
+    assert.ok(alive.deny.includes(PermissionFlagsBits.ManageThreads), 'alive players cannot browse secret private threads');
   });
 
   it('repairs an existing village-square on reuse instead of denying @everyone', async () => {
@@ -219,9 +223,9 @@ describe('adapter: #village-square is public read-only, writable by @Alive', () 
     const { io } = adapterFor({ channels: [square], roles: [aliveRole] });
     await io.createChannel({ name: 'village-square', public: true, deny: [], allow: [] });
     const ev = square.overwriteEdits.find((e) => e.userId === 'guild-1');
-    assert.deepEqual(ev.perms, { ViewChannel: true, SendMessages: false, CreatePublicThreads: false, CreatePrivateThreads: false });
+    assert.deepEqual(ev.perms, { ViewChannel: true, SendMessages: false, CreatePublicThreads: false, CreatePrivateThreads: false, ManageThreads: false });
     const al = square.overwriteEdits.find((e) => e.userId === 'role-alive');
-    assert.deepEqual(al.perms, { ViewChannel: true, SendMessages: true, CreatePublicThreads: false, CreatePrivateThreads: false });
+    assert.deepEqual(al.perms, { ViewChannel: true, SendMessages: true, CreatePublicThreads: false, CreatePrivateThreads: false, ManageThreads: false });
   });
 
   it('a private channel (fallback secret room) is still hidden from @everyone', async () => {

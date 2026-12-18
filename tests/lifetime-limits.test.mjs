@@ -480,6 +480,47 @@ describe('lifetime limits: per-night rules', () => {
     assert.equal((await submit(h, det, 'investigate', [t[0], t[1], t[2]])).ok, true);
   });
 
+  it('/investigate refuses a dead target even when the other two are alive, and resolver ignores dead-at-start targets', async () => {
+    const h = await startGame(['detective', 'wolf', 'doctor', 'villager', 'villager', 'villager']);
+    const det = userWithRole(h.store, 'detective');
+    const t = others(h, det);
+    h.store.setAlive(KEY, t[0], false);
+
+    setNight(h, 1);
+    const dead = await submit(h, det, 'investigate', [t[0], t[1], t[2]]);
+    assert.equal(dead.ok, false);
+    assert.match(dead.content, /is dead — choose someone among the living/);
+    assert.equal(h.store.getPendingActions(KEY, 1).filter((a) => a.type === 'investigate').length, 0,
+      'no pending investigation is recorded for a dead target');
+
+    const ok = await submit(h, det, 'investigate', [t[1], t[2], t[3]]);
+    assert.equal(ok.ok, true, ok.content);
+
+    const st = {
+      night: 1,
+      players: [
+        { id: 's', role: 'seer', alive: true },
+        { id: 'ws', role: 'wolf-seer', alive: true },
+        { id: 'dt', role: 'detective', alive: true },
+        { id: 'v', role: 'villager', alive: false },
+        { id: 'w', role: 'wolf', alive: true },
+      ],
+      flags: {},
+      config: {},
+    };
+    const out = resolveNight(st, {
+      inspects: { actor: 's', target: 'v' },
+      sniffs: { actor: 'ws', target: 'v' },
+      investigates: { actor: 'dt', targets: ['v', 'w', 's'] },
+    });
+    assert.equal(out.results.seer.v, undefined, 'Seer gets no reading on a dead target');
+    assert.equal(out.results.wolfSeer.v, undefined, 'Wolf Seer gets no sniff on a dead target');
+    assert.equal(out.results.detective.v, undefined, 'Detective gets no reading on a dead target');
+    assert.ok(out.audit.some((a) => a.event === 'inspect-ignored' && /not alive/.test(a.detail)));
+    assert.ok(out.audit.some((a) => a.event === 'sniff-ignored' && /not alive/.test(a.detail)));
+    assert.ok(out.audit.some((a) => a.event === 'investigate-ignored' && /dead or invalid/.test(a.detail)));
+  });
+
   it('/heal: one target per night; the resolver (not the command layer) blocks consecutive repeats unless doctorRepeatHeal', () => {
     const mk = (config = {}) => ({
       night: 1,
