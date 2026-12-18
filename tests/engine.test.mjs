@@ -158,15 +158,23 @@ describe('resolveNight 13-step order (§5.2)', () => {
     const out = resolveNight(state, { haunts: 'd', heals: { actor: 'd', target: 'v' }, mauls: ['v'] });
     assert.ok(out.deaths.some((x) => x.id === 'v' && x.cause === 'maul'));
   });
-  it('doctor blocks maul AND infect AND betray', () => {
+  it('doctor blocks maul and betray; infection bypasses heal and witch save', () => {
     let st = { night: 2, players: [P('d', 'doctor'), P('w', 'wolf'), P('v', 'villager')], flags: {} };
     let out = resolveNight(st, { heals: { actor: 'd', target: 'v' }, mauls: ['v'] });
     assert.ok(!out.deaths.some((x) => x.id === 'v'));
 
     st = { night: 2, players: [P('d', 'doctor'), P('a', 'alpha-wolf'), P('v', 'villager')], flags: {} };
     out = resolveNight(st, { heals: { actor: 'd', target: 'v' }, infect: { alphaId: 'a', target: 'v' } });
-    assert.ok(!out.conversions.some((c) => c.id === 'v'));
+    assert.ok(out.conversions.some((c) => c.id === 'v'), 'doctor heal must not stop infection');
+    assert.equal(st.players.find((p) => p.id === 'v').role, 'wolf');
     assert.ok(!out.deaths.some((x) => x.id === 'v'));
+
+    st = { night: 2, players: [P('wt', 'witch'), P('a', 'alpha-wolf'), P('v', 'villager')], flags: {} };
+    out = resolveNight(st, { witch: { actor: 'wt', mode: 'save', target: 'v' }, infect: { alphaId: 'a', target: 'v' } });
+    assert.ok(out.conversions.some((c) => c.id === 'v'), 'witch save must not stop infection');
+    assert.equal(st.players.find((p) => p.id === 'v').role, 'wolf');
+    assert.equal(st.flags.witchUsed.wt, undefined, 'ignored save keeps the potion');
+    assert.ok(out.audit.some((a) => a.event === 'witch-save-ignored' && /infection/.test(a.detail)));
 
     st = { night: 3, players: [P('d', 'doctor'), P('ww', 'white-werewolf'), P('w', 'wolf'), P('v', 'villager')], flags: {} };
     out = resolveNight(st, { heals: { actor: 'd', target: 'w' }, betray: { actor: 'ww', target: 'w' } });

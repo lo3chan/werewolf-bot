@@ -1,6 +1,6 @@
 # Werewolf Bot — Role Compendium
 
-_Generated 2026-12-17 from the executable registries: `src/engine/roles.js` (ROLES), `src/social/help.js` (ROLE_CARDS), `src/social/roleDescriptions.js` (ROLE_DETAILS), `src/runtime/game.js` (ABILITIES), `src/engine/wincheck.js` (win rules). If code and this document disagree, the code is authoritative — regenerate from the tables above._
+_Generated 2026-12-18 from the executable registries: `src/engine/roles.js` (ROLES), `src/social/help.js` (ROLE_CARDS), `src/social/roleDescriptions.js` (ROLE_DETAILS), `src/runtime/game.js` (ABILITIES), `src/engine/wincheck.js` (win rules). If code and this document disagree, the code is authoritative — regenerate from the tables above._
 
 Every secret identity in the game is DB-only. Discord only ever sees the three public state roles: **@Werewolf Player** (the opt-in ping role toggled on the lobby card), **@Alive**, **@Dead**. Secret rooms are private threads under `#village-square`: `#wolf-den`, `#mason-lodge` (only when 2+ Masons are dealt), `#graveyard`.
 
@@ -155,7 +155,7 @@ Team **Wolf Team (§4.1)** · alignment `wolf` · wolf-team member: yes · den a
 
 **Command syntax:** /act ability:infect target:<player> - once per game, replaces that night pack maul.
 
-**Edge notes:** The victim is converted to Wolf instead of dying, unless a heal, trap or witch save covers them (step 5 protections). Infecting a Mason revokes #mason-lodge unless Double-Agent Mode is on. An infected Tanner loses its neutral win. The second infect in a game is refused (1/game).
+**Edge notes:** The victim is converted to Wolf instead of dying; no heal or witch save stops it — an armed trap cancels it and kills the Alpha. You cannot infect a Wolf or the White Werewolf, but a Collaborator can still be converted. Infecting a Mason revokes #mason-lodge unless Double-Agent Mode is on. An infected Tanner loses its neutral win. The second infect in a game is refused (1/game).
 
 #### Silencer Wolf (`silencer-wolf`)
 Team **Wolf Team (§4.1)** · alignment `wolf` · wolf-team member: yes · den access: yes · detects as Wolf: yes · apprentice-eligible: no · kill power: no
@@ -240,7 +240,7 @@ Team **Village Team (§4.2)** · alignment `village` · wolf-team member: no · 
 
 **Command syntax:** /act ability:investigate first:<player> second:<player> third:<player> - all three required, once per night.
 
-**Edge notes:** Returns Yes only when at least one of the three detects as a Wolf, never which one. Three distinct living players; targeting yourself is refused. Apprentice-eligible.
+**Edge notes:** Returns Yes only when at least one of the three detects as a Wolf, never which one. Three distinct living players; you may include yourself. Apprentice-eligible.
 
 #### Doctor (`doctor`)
 Team **Village Team (§4.2)** · alignment `village` · wolf-team member: no · den access: no · detects as Wolf: no · apprentice-eligible: yes · kill power: no
@@ -253,7 +253,7 @@ Team **Village Team (§4.2)** · alignment `village` · wolf-team member: no · 
 
 **Command syntax:** /act ability:heal target:<player> - one target per night.
 
-**Edge notes:** Blocks the pack maul, Alpha infection and White betray on the target (step 5). Healing the same target on consecutive nights needs the doctorRepeatHeal toggle; without it the resolver ignores the repeat. Apprentice-eligible.
+**Edge notes:** Blocks the pack maul and White betray on the target (step 5); it cannot stop an Alpha infection. Healing the same target on consecutive nights needs the doctorRepeatHeal toggle; without it the resolver ignores the repeat. Apprentice-eligible.
 
 #### Witch (`witch`)
 Team **Village Team (§4.2)** · alignment `village` · wolf-team member: no · den access: no · detects as Wolf: no · apprentice-eligible: yes · kill power: yes
@@ -266,7 +266,7 @@ Team **Village Team (§4.2)** · alignment `village` · wolf-team member: no · 
 
 **Command syntax:** /act ability:witch mode:<save|kill> target:<player> - the target is the doomed victim for save and the victim of the potion for kill.
 
-**Edge notes:** The bot pings you with the doomed player once the pack reaches consensus or the lockout closes. "save" adds that player to the protection set (blocks maul, infection and betray); "kill" strikes a player of your choice, ignoring the Trapper but stopped by a Doctor heal. ONE potion per game (1/game): the second witch is refused with "has reached its limit (1/game)", and the resolver records witchUsed and spends the potion on the first save or kill. Apprentice-eligible.
+**Edge notes:** The bot pings you with the doomed maul victim once the pack reaches consensus or the lockout closes, never on an infection night. "save" adds that player to the protection set (blocks maul and betray; aiming it at an infection target is ignored and keeps the potion); "kill" strikes a player of your choice, ignoring the Trapper but stopped by a Doctor heal. ONE potion per game (1/game): the second witch is refused with "has reached its limit (1/game)", and the resolver records witchUsed and spends the potion on the first save or kill. Apprentice-eligible.
 
 #### Trapper (`trapper`)
 Team **Village Team (§4.2)** · alignment `village` · wolf-team member: no · den access: no · detects as Wolf: no · apprentice-eligible: yes · kill power: yes
@@ -279,7 +279,7 @@ Team **Village Team (§4.2)** · alignment `village` · wolf-team member: no · 
 
 **Command syntax:** /act ability:trap - no target; arms the trap on yourself.
 
-**Edge notes:** Charges come from trapperCharges (default 1 per game); with none left the resolver logs "has no charges left". An armed trap negates the maul or infection and kills one random attacking wolf. A Witch kill ignores the trap. trap is the only ability that may target yourself.
+**Edge notes:** Charges come from trapperCharges (default 1 per game); with none left the resolver logs "has no charges left". An armed trap negates the maul or infection and kills one random attacking wolf. A Witch kill ignores the trap. trap is the only ability that arms on yourself; the Detective may also name themselves when investigating.
 
 **Registry note:** §5.2 st6: trap kills 1 random attacking wolf.
 
@@ -414,7 +414,7 @@ Team **Village Team (§4.2)** · alignment `village` · wolf-team member: no · 
 
 **Command syntax:** Passive while dead. Once you have risen, use `/act ability:heal player:<name>` each night to heal one other living player.
 
-**Edge notes:** If you are killed, you rise again at the dawn three nights later. After returning you can heal one other living player each night like a Doctor (never yourself); a heal blocks the pack maul, infection and betrayal on the target. Until you rise you have no night action.
+**Edge notes:** If you are killed, you rise again at the dawn three nights later. After returning you can heal one other living player each night like a Doctor (never yourself); a heal blocks the pack maul and betrayal on the target; it cannot stop an Alpha infection. Until you rise you have no night action.
 
 ### §4.3 Neutral / Chaos
 

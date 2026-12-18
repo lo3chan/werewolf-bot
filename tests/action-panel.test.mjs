@@ -313,6 +313,29 @@ describe('action panel rendering', () => {
     assert.ok(allComponentIds(sel.replies[0]).includes('act:heal'), 'Change it button reopens panel');
   });
 
+  it('detective may target themselves in /act and /myrole panels and in submit', async () => {
+    const h = await startedGame(['wolf', 'detective', 'doctor', 'villager', 'villager']);
+    const detective = h.userWith('detective');
+    const open = interaction({ type: 'command', commandName: 'act', userId: detective });
+    await h.router.handle(open);
+    assert.ok(selectOptions(open.replies[0]).some((o) => o.value === detective), '/act panel includes the caller');
+
+    const card = await h.manager.myrole({ guildId: GUILD, userId: detective });
+    assert.ok(card.panel, '/myrole includes the action panel');
+    assert.ok((card.panel.select?.options ?? []).some((o) => o.value === detective), '/myrole panel includes the caller');
+
+    const others = h.listPlayers().filter((p) => p.userId !== detective && p.alive).slice(0, 2).map((p) => p.userId);
+    const sub = await h.manager.submit({
+      guildId: GUILD, actorId: detective, ability: 'investigate', targets: [detective, ...others],
+    });
+    assert.equal(sub.ok, true, sub.content);
+
+    const doctor = h.userWith('doctor');
+    const docOpen = interaction({ type: 'command', commandName: 'act', userId: doctor });
+    await h.router.handle(docOpen);
+    assert.ok(!selectOptions(docOpen.replies[0]).some((o) => o.value === doctor), 'other roles still exclude the caller');
+  });
+
   it('alpha wolf panel defaults to infect, offers a collaborator, and excludes wolves', async () => {
     const h = await startedGame(['alpha-wolf', 'wolf', 'collaborator', 'doctor', 'villager']);
     const alpha = h.userWith('alpha-wolf');

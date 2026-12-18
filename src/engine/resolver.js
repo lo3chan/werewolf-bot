@@ -166,7 +166,8 @@ export function resolveNight(state, actions = {}) {
   }
 
   // ---- Step 5: Protections — Doctor /heal + Witch /witch save (§5.2.5) ----
-  // Both block pack maul, Alpha infection AND White betray on the target.
+  // Both block the pack maul and White betray on the target. Alpha infection
+  // is a conversion, not a kill, so neither protection stops it.
   const protectedSet = new Set();
   {
     for (const h of asArray(actions.heals)) {
@@ -189,14 +190,16 @@ export function resolveNight(state, actions = {}) {
     if (w && (w.mode === 'save' || (!w.mode && w.save))) {
       const { actor } = w;
       const doc = byId.get(actor);
-      // Default save target: tonight's doomed victim (maul, else infect target).
-      const fallback = asArray(actions.mauls)[0] ?? actions.infect?.target;
+      // Default save target: tonight's maul victim. Infection is not a kill.
+      const fallback = asArray(actions.mauls)[0];
       const target = w.target ?? fallback;
       if (!doc || !wasAlive(actor) || doc.role !== 'witch') step(5, 'witch-save-ignored', `${actor} is not a living Witch.`);
       else if (blocked.has(actor)) step(5, 'witch-save-blocked', `Witch ${actor} haunted — save cancelled.`);
       else if (F.witchUsed[actor]) step(5, 'witch-save-ignored', `Witch ${actor} already spent 1-time potion (${F.witchUsed[actor]}).`);
-      else if (!wasAlive(target)) step(5, 'witch-save-ignored', `Witch save target ${target} not alive.`);
-      else {
+      else if (!target || !wasAlive(target)) step(5, 'witch-save-ignored', `Witch save target ${target ?? 'none'} not alive.`);
+      else if (actions.infect && String(actions.infect.target) === String(target)) {
+        step(5, 'witch-save-ignored', `Witch save on ${target} ignored — infection is not a kill (potion kept).`);
+      } else {
         protectedSet.add(target);
         F.witchUsed[actor] = 'save';
         step(5, 'witch-save', `Witch ${actor} saves ${target} (potion spent).`);
@@ -226,9 +229,6 @@ export function resolveNight(state, actions = {}) {
         // §5.2 st6: infecting an armed Trapper fails and Alpha dies.
         markDead(alphaId, 'trapper', 6);
         step(6, 'infect-failed', `Target ${target} was trapped — infection fails, Alpha ${alphaId} dies.`);
-      } else if (protectedSet.has(target)) {
-        markSaved(target);
-        step(6, 'infect-failed', `Target ${target} protected (Doctor/Witch) — infection fails.`);
       } else {
         const from = byId.get(target).role;
         byId.get(target).role = 'wolf'; // §8.2: convert + strip old win/powers.

@@ -778,6 +778,36 @@ describe('spec conformance: night outcomes reach Discord', () => {
     assert.ok(h.io.calls.dms.some((d) => d.userId === victim && /turned/i.test(d.payload.content)),
       'the converted player is told privately');
   });
+
+  it('witch save cannot stop an infection and keeps the potion; witch is not pinged', async () => {
+    const h = harness();
+    await lobbyWith(h.manager, ['u1', 'u2', 'u3', 'u4', 'u5', 'u6', 'u7', 'u8']);
+    await h.manager.start({
+      guildId: GUILD,
+      actorId: 'u1',
+      overrides: { roles: ['alpha-wolf', 'wolf', 'witch', 'seer', 'doctor', 'villager', 'villager', 'villager'] },
+    });
+    const alpha = userWithRole(h.store, 'alpha-wolf');
+    const wolf = h.store.getPlayers(`guild:${GUILD}`).find((p) => p.role === 'wolf').userId;
+    const witch = userWithRole(h.store, 'witch');
+    const victim = userWithRole(h.store, 'seer');
+    const decoy = userWithRole(h.store, 'doctor');
+
+    const save = await h.manager.submit({ guildId: GUILD, actorId: witch, ability: 'witch', mode: 'save', targets: [victim] });
+    assert.equal(save.ok, true, save.content);
+    const maul = await h.manager.submit({ guildId: GUILD, actorId: wolf, ability: 'maul', targets: [decoy] });
+    assert.equal(maul.ok, true, maul.content);
+    h.io.calls.dms.length = 0;
+    const sub = await h.manager.submit({ guildId: GUILD, actorId: alpha, ability: 'infect', targets: [victim] });
+    assert.equal(sub.ok, true, sub.content);
+    await h.manager._maybeWitchPing(GUILD, { atLockout: false });
+    assert.ok(!h.io.calls.dms.some((d) => d.userId === witch && /settled on/.test(d.payload.content)),
+      'witch is not pinged with an infection or replaced maul target');
+    await h.manager.resolveDawn(GUILD);
+
+    assert.equal(roleOf(h.store, victim), 'wolf', 'infection still converts through the save');
+    assert.deepEqual(h.store.getGame(`guild:${GUILD}`).settings.flags.witchUsed, {}, 'ignored save does not consume the potion');
+  });
 });
 
 describe('spec conformance: §4.1 Forger Wolf', () => {

@@ -53,7 +53,7 @@ import { canSendRumor, stripPings, rumorRejectionText } from '../social/rumor.js
 import { setLastWords, getLastWords, clearLastWords, resolveDeathMessage, MAX_LAST_WORDS } from '../social/lastwords.js';
 import { sanitizePlayerText, sanitizeEcho } from '../social/safetext.js';
 import { validateSettings } from '../social/config.js';
-import { abilityForRole, buildActionPanel } from './actionPanel.js';
+import { abilityForRole, buildActionPanel, allowsSelfTarget } from './actionPanel.js';
 import { rel, shortTime, when, nextPhaseTimes, nextMorningAndNight } from '../time/discordTime.js';
 
 // TASK B: never post a broken narration. The AI layer has its own retry gate,
@@ -1387,7 +1387,7 @@ export class GameManager {
       if (!noKillTarget) for (const t of targets) {
         const tp = this._player(guildId, t);
         if (!tp) return { ok: false, content: `<@${t}> is not in this game — pick someone who is playing.` };
-        if (t === actorId && ability !== 'trap') return { ok: false, content: "You can't target yourself — pick someone else." };
+        if (t === actorId && !allowsSelfTarget(ability)) return { ok: false, content: "You can't target yourself — pick someone else." };
         if ((spec.target === 'player' || spec.target === 'three') && !tp.alive) return { ok: false, content: `<@${t}> is dead — choose someone among the living.` };
         if (spec.target === 'dead' && tp.alive) return { ok: false, content: `<@${t}> is still alive — the revival rite only reaches the dead.` };
         if (ability === 'infect' && !canAlphaInfectTarget(tp.role)) {
@@ -1580,7 +1580,14 @@ export class GameManager {
     const run = this._run(game);
     if (run.witchPingedNight === (run.night ?? 1)) return;
     const night = run.night ?? 1;
-    const maulActions = this.store.getPendingActions(gameId, night).filter((a) => a.type === 'maul' || a.type === 'infect');
+    // Infection replaces the pack maul and is a conversion, not a kill:
+    // protections cannot stop it, so never ping the Witch on an infection night.
+    const pendingActions = this.store.getPendingActions(gameId, night);
+    if (pendingActions.some((a) => a.type === 'infect')) {
+      if (atLockout) this.store.lockMaulAtDawn(gameId, night);
+      return;
+    }
+    const maulActions = pendingActions.filter((a) => a.type === 'maul');
     const votes = maulActions.map((a) => ({ type: 'maul', targetId: a.targetId }));
     const consensus = maulConsensus(votes);
     if (!consensus.consensus && !atLockout) return;
@@ -3072,7 +3079,7 @@ export class GameManager {
         ? (this.abilityRefusal(guildId, userId, ability) ?? 'Not available right now.')
         : null;
       const alternates = available.filter((n) => n !== ability);
-      const players = this._players(guildId).filter((p) => String(p.userId) !== String(userId));
+      const players = this._players(guildId).filter((p) => allowsSelfTarget(ability) || String(p.userId) !== String(userId));
       const names = typeof this.io?.displayNames === 'function'
         ? await this.io.displayNames(players.map((p) => p.userId))
         : {};

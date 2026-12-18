@@ -19,7 +19,7 @@ import { COMMAND_ACCESS } from './access.js';
 import { ABILITIES } from './game.js';
 import { sanitizeEcho } from '../social/safetext.js';
 import { isPackKiller, hasDenAccess } from '../engine/roles.js';
-import { buildActionPanel, parseActionComponent, abilityForRole } from './actionPanel.js';
+import { buildActionPanel, parseActionComponent, abilityForRole, allowsSelfTarget } from './actionPanel.js';
 import { KILL_NO_ONE_ID } from '../discord/polls.js';
 import { nextPhaseTimes, when } from '../time/discordTime.js';
 
@@ -349,7 +349,7 @@ export function createRouter({ manager, io, log = console, isAdmin = null, onCon
     if (!overrideAbility && !ability && available.length) ability = available[0];
     const alternates = available.filter((n) => n !== ability);
     const players = (manager._players?.(guildId) ?? [])
-      .filter((p) => String(p.userId) !== String(userId));
+      .filter((p) => allowsSelfTarget(ability) || String(p.userId) !== String(userId));
     const names = typeof io?.displayNames === 'function'
       ? await io.displayNames(players.map((p) => p.userId))
       : {};

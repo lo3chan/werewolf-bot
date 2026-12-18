@@ -85,7 +85,7 @@ export const ROLE_CARDS = {
     'Wolf Team',
     'Your team wins once the living wolves (including a Collaborator) equal or outnumber everyone else.',
     'Use `/act` each night to choose Infect and pick a player: `/act ability:infect player:<name>`. Once per game, and it replaces that night\'s pack maul.',
-    'The victim becomes a Wolf instead of dying, unless a heal or other protection covers them.\n- You can infect once per game. You cannot infect a Wolf, a wolf variant, or the White Werewolf; a Collaborator can still be converted into a real Wolf.\n- An infected Mason loses access to #mason-lodge unless the admin enables Double-Agent Mode (the turned Mason keeps the lodge as a spy).\n- An infected Tanner loses their neutral win.',
+    'The victim becomes a Wolf instead of dying; no heal or save can stop the conversion, but an armed trap cancels it.\n- You can infect once per game. You cannot infect a Wolf, a wolf variant, or the White Werewolf; a Collaborator can still be converted into a real Wolf.\n- An infected Mason loses access to #mason-lodge unless the admin enables Double-Agent Mode (the turned Mason keeps the lodge as a spy).\n- An infected Tanner loses their neutral win.',
   ),
   'shadow-wolf': C(
     'Wolf Team',
@@ -109,25 +109,25 @@ export const ROLE_CARDS = {
     'Village Team',
     'Eliminate every living Wolf, including the White Werewolf.',
     'Use `/act` each night to choose Investigate and pick three different players: `/act ability:investigate`.',
-    'You learn only Yes or No: Yes means at least one of the three reads as a Wolf, and you are not told which one.\n- All three must be living and different from each other, and you cannot pick yourself.\n- An Apprentice can inherit your role if you die.',
+    'You learn only Yes or No: Yes means at least one of the three reads as a Wolf, and you are not told which one.\n- All three must be living and different from each other; you may include yourself.\n- An Apprentice can inherit your role if you die.',
   ),
   'doctor': C(
     'Village Team',
     'Eliminate every living Wolf, including the White Werewolf.',
     'Use `/act` each night to choose Heal and pick a player: `/act ability:heal player:<name>`.',
-    'A heal blocks the pack maul, the Alpha Wolf\'s infection, and the White Werewolf\'s betrayal on that player.\n- You cannot heal the same player two nights in a row unless the admin turned on repeat healing.\n- An Apprentice can inherit your role if you die.',
+    'A heal blocks the pack maul and the White Werewolf\'s betrayal on that player; it cannot stop an Alpha Wolf\'s infection.\n- You cannot heal the same player two nights in a row unless the admin turned on repeat healing.\n- An Apprentice can inherit your role if you die.',
   ),
   'witch': C(
     'Village Team',
     'Eliminate every living Wolf, including the White Werewolf.',
     'Use `/act` each night to choose Witch, pick save or kill, and pick a player: `/act ability:witch mode:save player:<name>` or `/act ability:witch mode:kill player:<name>`. Save protects the doomed victim; kill strikes a player of your choice.',
-    'The bot privately pings you with the player the pack is about to kill once the vote settles.\n- Save blocks the maul, infection, and betrayal on that player.\n- Kill ignores a trap but is stopped by a Doctor\'s heal.\n- You have only one potion for the whole game, and the first save or kill uses it up.\n- An Apprentice can inherit your role if you die.',
+    'The bot privately pings you with the player the pack is about to maul once the vote settles.\n- Save blocks the maul and betrayal on that player; it cannot stop an Alpha Wolf\'s infection. Aiming a save at an infection target is ignored and keeps your potion.\n- Kill ignores a trap but is stopped by a Doctor\'s heal.\n- You have only one potion for the whole game, and the first save or kill uses it up.\n- An Apprentice can inherit your role if you die.',
   ),
   'trapper': C(
     'Village Team',
     'Eliminate every living Wolf, including the White Werewolf.',
     'Use `/act` each night to choose Trap: `/act ability:trap`. It needs no target - it arms on yourself.',
-    'You can arm your trap once per game (the admin can allow more uses).\n- An armed trap cancels a maul or infection on you and kills one of the attacking wolves at random.\n- A Witch\'s kill ignores your trap.\n- Trap is the only ability that targets yourself.',
+    'You can arm your trap once per game (the admin can allow more uses).\n- An armed trap cancels a maul or infection on you and kills one of the attacking wolves at random.\n- A Witch\'s kill ignores your trap.\n- Trap arms on yourself; the Detective may also name themselves in an investigation.',
   ),
   'shaman': C(
     'Village Team',

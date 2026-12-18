@@ -31,6 +31,14 @@ export const ABILITY_PANEL = Object.freeze({
 
 export const PANEL_KINDS = Object.freeze(['target', 'targets3', 'witch', 'confirm', 'none']);
 
+/**
+ * Abilities whose caller may name themselves as a target: Trapper arms on
+ * themselves; Detective may include themselves among the three names.
+ */
+export function allowsSelfTarget(ability) {
+  return ability === 'trap' || ability === 'investigate';
+}
+
 /** The role's primary clickable ability (null for passive roles). */
 const ROLE_ABILITY = Object.freeze({
   wolf: 'maul',
