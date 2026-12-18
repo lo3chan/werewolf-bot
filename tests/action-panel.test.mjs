@@ -313,11 +313,12 @@ describe('action panel rendering', () => {
     assert.ok(allComponentIds(sel.replies[0]).includes('act:heal'), 'Change it button reopens panel');
   });
 
-  it('alpha wolf panel defaults to infect and selecting a target stores an infect action', async () => {
-    const h = await startedGame(['alpha-wolf', 'wolf', 'seer', 'doctor', 'villager']);
+  it('alpha wolf panel defaults to infect, offers a collaborator, and excludes wolves', async () => {
+    const h = await startedGame(['alpha-wolf', 'wolf', 'collaborator', 'doctor', 'villager']);
     const alpha = h.userWith('alpha-wolf');
     const wolf = h.listPlayers().find((p) => p.role === 'wolf').userId;
-    const victim = h.listPlayers().find((p) => p.userId !== alpha && p.role !== 'wolf').userId;
+    const collab = h.listPlayers().find((p) => p.role === 'collaborator').userId;
+    const victim = collab;
     const open = interaction({ type: 'command', commandName: 'act', userId: alpha });
     await h.router.handle(open);
     assert.equal(open.replies.length, 1);
@@ -327,7 +328,7 @@ describe('action panel rendering', () => {
     assert.ok(!selects.some((s) => s.custom_id === 'act:maul'), 'no maul select by default');
     const options = selectOptions(open.replies[0]);
     assert.ok(!options.some((o) => o.value === wolf), 'wolf teammate is not an infect candidate');
-    assert.ok(options.some((o) => o.value === victim), 'non-wolf victim remains selectable');
+    assert.ok(options.some((o) => o.value === victim), 'collaborator remains an infect candidate');
     const sel = interaction({ type: 'select', customId: 'act:infect', values: [victim], userId: alpha });
     await h.router.handle(sel);
     assert.match(sel.replies[0].content, /infected/i);

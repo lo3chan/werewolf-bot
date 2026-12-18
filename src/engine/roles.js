@@ -72,6 +72,17 @@ export function isWolfTeamMember(roleId) {
   return !!ROLES[roleId]?.wolfTeam;
 }
 
+/**
+ * Alpha Wolf infection eligibility: a wolf-team member is already on the pack
+ * side and cannot be turned again, EXCEPT the Collaborator — a human ally who
+ * becomes a real Wolf when infected.
+ */
+export function canAlphaInfectTarget(roleId) {
+  const base = String(roleId ?? '').split(':')[0];
+  if (!base) return false;
+  return base === 'collaborator' || !isWolfTeamMember(base);
+}
+
 /** §4.2 Seer/Detective semantics: Collaborator reads "Not a Wolf"; White reads Wolf. */
 export function detectsAsWolf(roleId) {
   return !!ROLES[roleId]?.detectsAsWolf;

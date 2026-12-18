@@ -293,15 +293,21 @@ describe('blind: resolver edges (§5.2 + §8.2)', () => {
     assert.equal(out.conversions[0].lodgeRevoked, false);
   });
 
-  it('infect fizzles on already-wolf target; armed trapper kills the alpha instead', () => {
+  it('infect converts a collaborator but fizzles on another wolf; armed trapper kills the alpha instead', () => {
     let out;
-    for (const role of ['wolf', 'white-werewolf', 'collaborator']) {
+    for (const role of ['wolf', 'white-werewolf']) {
       const st = NIGHT(1, [P('a', 'alpha-wolf'), P('x', role)]);
       out = resolveNight(st, { infect: { alphaId: 'a', target: 'x' } });
       assert.equal(out.conversions.length, 0, `${role} cannot be infected`);
       assert.equal(st.players.find((p) => p.id === 'x').role, role, `${role} keeps its role`);
       assert.ok(st.players.find((p) => p.id === 'x').alive);
     }
+    const collabState = NIGHT(1, [P('a', 'alpha-wolf'), P('c', 'collaborator')]);
+    out = resolveNight(collabState, { infect: { alphaId: 'a', target: 'c' } });
+    assert.equal(out.conversions.length, 1, 'collaborator can be infected');
+    assert.equal(out.conversions[0].from, 'collaborator');
+    assert.equal(out.conversions[0].to, 'wolf');
+    assert.equal(collabState.players.find((p) => p.id === 'c').role, 'wolf', 'collaborator becomes a real Wolf');
     let st = NIGHT(1, [P('a', 'alpha-wolf'), P('t', 'trapper')]);
     out = resolveNight(st, { trapArmed: 't', infect: { alphaId: 'a', target: 't' } });
     assert.ok(out.deaths.some((d) => d.id === 'a' && d.cause === 'trapper'));

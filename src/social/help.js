@@ -85,7 +85,7 @@ export const ROLE_CARDS = {
     'Wolf Team',
     'Your team wins once the living wolves (including a Collaborator) equal or outnumber everyone else.',
     'Use `/act` each night to choose Infect and pick a player: `/act ability:infect player:<name>`. Once per game, and it replaces that night\'s pack maul.',
-    'The victim becomes a Wolf instead of dying, unless a heal or other protection covers them.\n- You can infect once per game, and you cannot infect another wolf-aligned player.\n- An infected Mason loses access to #mason-lodge unless the admin allows protected Masons to keep it.\n- An infected Tanner loses their neutral win.',
+    'The victim becomes a Wolf instead of dying, unless a heal or other protection covers them.\n- You can infect once per game. You cannot infect a Wolf, a wolf variant, or the White Werewolf; a Collaborator can still be converted into a real Wolf.\n- An infected Mason loses access to #mason-lodge unless the admin enables Double-Agent Mode (the turned Mason keeps the lodge as a spy).\n- An infected Tanner loses their neutral win.',
   ),
   'shadow-wolf': C(
     'Wolf Team',
