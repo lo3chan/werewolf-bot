@@ -266,7 +266,7 @@ Team **Village Team (§4.2)** · alignment `village` · wolf-team member: no · 
 
 **Command syntax:** /act ability:witch mode:<save|kill> target:<player> - the target is the doomed victim for save and the victim of the potion for kill.
 
-**Edge notes:** The bot pings you with the doomed maul victim once the pack reaches consensus or the lockout closes, never on an infection night. "save" adds that player to the protection set (blocks maul and betray; aiming it at an infection target is ignored and keeps the potion); "kill" strikes a player of your choice, ignoring the Trapper but stopped by a Doctor heal. ONE potion per game (1/game): the second witch is refused with "has reached its limit (1/game)", and the resolver records witchUsed and spends the potion on the first save or kill. Apprentice-eligible.
+**Edge notes:** The bot pings you with the doomed maul victim at consensus only when no living Alpha Wolf can still infect; otherwise it waits for the lockout, and never pings at all on an infection night. "save" adds that player to the protection set (blocks maul and betray; aiming it at an infection target is ignored and keeps the potion); "kill" strikes a player of your choice, ignoring the Trapper but stopped by a Doctor heal. ONE potion per game (1/game): the second witch is refused with "has reached its limit (1/game)", and the resolver records witchUsed and spends the potion on the first save or kill. Apprentice-eligible.
 
 #### Trapper (`trapper`)
 Team **Village Team (§4.2)** · alignment `village` · wolf-team member: no · den access: no · detects as Wolf: no · apprentice-eligible: yes · kill power: yes

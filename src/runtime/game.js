@@ -1587,6 +1587,16 @@ export class GameManager {
       if (atLockout) this.store.lockMaulAtDawn(gameId, night);
       return;
     }
+    // Once maul consensus exists the Witch gets a DM naming the victim. If a
+    // living Alpha can still choose to infect later tonight, that DM would
+    // reveal a target the pack ends up converting instead of mauling. Hold the
+    // ping until the lockout freezes the pack's choice; if infection is
+    // submitted before then, the check above silences the ping for the night.
+    const alphaCanStillInfect = !atLockout && this._players(guildId).some((p) =>
+      p.alive
+      && String(p.role ?? '').split(':')[0] === 'alpha-wolf'
+      && this.abilityRefusal(guildId, p.userId, 'infect') === null);
+    if (alphaCanStillInfect) return;
     const maulActions = pendingActions.filter((a) => a.type === 'maul');
     const votes = maulActions.map((a) => ({ type: 'maul', targetId: a.targetId }));
     const consensus = maulConsensus(votes);

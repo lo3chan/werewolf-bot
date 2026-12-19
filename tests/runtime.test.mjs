@@ -808,6 +808,61 @@ describe('spec conformance: night outcomes reach Discord', () => {
     assert.equal(roleOf(h.store, victim), 'wolf', 'infection still converts through the save');
     assert.deepEqual(h.store.getGame(`guild:${GUILD}`).settings.flags.witchUsed, {}, 'ignored save does not consume the potion');
   });
+
+  it('withholds the witch ping while a living Alpha can still infect, and never pings on an infection night', async () => {
+    const h = harness();
+    await lobbyWith(h.manager, ['u1', 'u2', 'u3', 'u4', 'u5', 'u6', 'u7', 'u8']);
+    await h.manager.start({
+      guildId: GUILD,
+      actorId: 'u1',
+      overrides: { roles: ['alpha-wolf', 'wolf', 'witch', 'seer', 'doctor', 'villager', 'villager', 'villager'] },
+    });
+    const alpha = userWithRole(h.store, 'alpha-wolf');
+    const wolf = h.store.getPlayers(`guild:${GUILD}`).find((p) => p.role === 'wolf').userId;
+    const witch = userWithRole(h.store, 'witch');
+    const victim = userWithRole(h.store, 'seer');
+
+    h.io.calls.dms.length = 0;
+    const maul = await h.manager.submit({ guildId: GUILD, actorId: wolf, ability: 'maul', targets: [victim] });
+    assert.equal(maul.ok, true, maul.content);
+    assert.ok(
+      !h.io.calls.dms.some((d) => d.userId === witch && /settled on/.test(d.payload.content)),
+      'no early ping naming a target the Alpha might still infect',
+    );
+
+    const infect = await h.manager.submit({ guildId: GUILD, actorId: alpha, ability: 'infect', targets: [victim] });
+    assert.equal(infect.ok, true, infect.content);
+    await h.manager._maybeWitchPing(GUILD, { atLockout: true });
+    assert.ok(
+      !h.io.calls.dms.some((d) => d.userId === witch && /settled on/.test(d.payload.content)),
+      'no ping at lockout when infection is pending',
+    );
+  });
+
+  it('sends the withheld witch ping at lockout when no infection is submitted', async () => {
+    const h = harness();
+    await lobbyWith(h.manager, ['u1', 'u2', 'u3', 'u4', 'u5', 'u6', 'u7', 'u8']);
+    await h.manager.start({
+      guildId: GUILD,
+      actorId: 'u1',
+      overrides: { roles: ['alpha-wolf', 'wolf', 'witch', 'seer', 'doctor', 'villager', 'villager', 'villager'] },
+    });
+    const wolf = h.store.getPlayers(`guild:${GUILD}`).find((p) => p.role === 'wolf').userId;
+    const witch = userWithRole(h.store, 'witch');
+    const victim = userWithRole(h.store, 'seer');
+
+    h.io.calls.dms.length = 0;
+    await h.manager.submit({ guildId: GUILD, actorId: wolf, ability: 'maul', targets: [victim] });
+    assert.ok(
+      !h.io.calls.dms.some((d) => d.userId === witch && /settled on/.test(d.payload.content)),
+      'ping is deferred until the lockout',
+    );
+    await h.manager._maybeWitchPing(GUILD, { atLockout: true });
+    assert.ok(
+      h.io.calls.dms.some((d) => d.userId === witch && /settled on/.test(d.payload.content)),
+      'ping fires at lockout once infection is ruled out',
+    );
+  });
 });
 
 describe('spec conformance: §4.1 Forger Wolf', () => {

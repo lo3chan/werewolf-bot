@@ -121,7 +121,7 @@ export const ROLE_CARDS = {
     'Village Team',
     'Eliminate every living Wolf, including the White Werewolf.',
     'Use `/act` each night to choose Witch, pick save or kill, and pick a player: `/act ability:witch mode:save player:<name>` or `/act ability:witch mode:kill player:<name>`. Save protects the doomed victim; kill strikes a player of your choice.',
-    'The bot privately pings you with the player the pack is about to maul once the vote settles.\n- Save blocks the maul and betrayal on that player; it cannot stop an Alpha Wolf\'s infection. Aiming a save at an infection target is ignored and keeps your potion.\n- Kill ignores a trap but is stopped by a Doctor\'s heal.\n- You have only one potion for the whole game, and the first save or kill uses it up.\n- An Apprentice can inherit your role if you die.',
+    'The bot privately pings you with the player the pack is about to maul - never if the Alpha Wolf infects someone that night, and it waits for the lockout while infection is still possible.\n- Save blocks the maul and betrayal on that player; it cannot stop an Alpha Wolf\'s infection. Aiming a save at an infection target is ignored and keeps your potion.\n- Kill ignores a trap but is stopped by a Doctor\'s heal.\n- You have only one potion for the whole game, and the first save or kill uses it up.\n- An Apprentice can inherit your role if you die.',
   ),
   'trapper': C(
     'Village Team',
