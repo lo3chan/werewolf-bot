@@ -86,7 +86,7 @@ choose Kill no one; multi-power roles use switch-ability buttons). The old
 per-ability slash commands are gone, and the Monster Hunter now predicts
 through the `/act` panel - `/taunt text:<message>` is the one typed Monster
 Hunter (social) command left. Games with more than 25 players page through
-targets with the panel's page controls. Reminder footers read: "Use /act to
+targets with the panel's page controls. Small-print subtext reminder footers read: "-# Use /act to
 open the actions menu | /help for more information about the game. Works in
 DMs and chat." The panel works in DMs and server chat, and the server
 re-validates role, phase, cooldowns and targets on submit.

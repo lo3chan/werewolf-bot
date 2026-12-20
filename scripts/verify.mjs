@@ -303,7 +303,7 @@ ok(
   {
     const { ACTION_REMINDER } = await import('../src/runtime/discordAdapter.js');
     ok('ACTION_REMINDER is the GUI-only wording',
-      ACTION_REMINDER === 'Use /act to open the actions menu | /help for more information about the game. Works in DMs and chat.');
+      ACTION_REMINDER === '-# Use /act to open the actions menu | /help for more information about the game. Works in DMs and chat.');
   }
   ok('router handles Forger modal submits (actforge:) via showModal',
     /isModalSubmit\(\)/.test(routerSrc) && /handleModalSubmit/.test(routerSrc)

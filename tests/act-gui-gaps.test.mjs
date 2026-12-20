@@ -158,10 +158,10 @@ describe('/act command surface (GUI-only)', () => {
     assert.equal(names.size, 10);
   });
 
-  it('ACTION_REMINDER is exactly the user-requested plain string', () => {
+  it('ACTION_REMINDER is exactly the requested small-subtext string', () => {
     assert.equal(
       ACTION_REMINDER,
-      'Use /act to open the actions menu | /help for more information about the game. Works in DMs and chat.',
+      '-# Use /act to open the actions menu | /help for more information about the game. Works in DMs and chat.',
     );
   });
 });

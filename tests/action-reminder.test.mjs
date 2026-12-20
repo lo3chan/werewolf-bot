@@ -5,14 +5,14 @@ import assert from 'node:assert/strict';
 
 import { ACTION_REMINDER, withActionReminder } from '../src/runtime/discordAdapter.js';
 
-// Exact pinned copy the user asked for: plain text, no subtext marker and no
-// backticks, matching README/ROLES/DEPLOY.
+// Exact pinned copy: plain command text with a Discord subtext marker so the
+// footer renders very small, and no backticks, matching README/ROLES/DEPLOY.
 const EXPECTED_REMINDER =
-  'Use /act to open the actions menu | /help for more information about the game. Works in DMs and chat.';
+  '-# Use /act to open the actions menu | /help for more information about the game. Works in DMs and chat.';
 
 test('ACTION_REMINDER is exactly the pinned GUI-only wording', () => {
   assert.equal(ACTION_REMINDER, EXPECTED_REMINDER);
-  assert.ok(!ACTION_REMINDER.startsWith('-# '), 'no subtext marker');
+  assert.ok(ACTION_REMINDER.startsWith('-# '), 'subtext marker keeps the footer very small');
   assert.ok(!ACTION_REMINDER.includes('`'), 'no backticks');
 });
 
