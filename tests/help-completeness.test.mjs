@@ -105,11 +105,14 @@ test('the help compendium has no dead roles and every engine role resolves', () 
   assert.ok(ac.data.choices.length > 0 && ac.data.choices.length <= 25);
   for (const choice of ac.data.choices) {
     assert.ok(ROLES[choice.value], `autocomplete offered a non-role: ${choice.value}`);
-    assert.equal(choice.name, choice.value);
+    assert.equal(choice.name, ROLES[choice.value].name, 'autocomplete shows the display role name');
   }
   const filtered = autocompleteRoles('wolf');
   assert.ok(filtered.data.choices.some((c) => c.value === 'wolf'));
-  assert.ok(filtered.data.choices.every((c) => c.value.includes('wolf')));
+  assert.ok(filtered.data.choices.some((c) => c.value === 'white-werewolf' && c.name === 'Traitor Wolf'));
+  assert.ok(filtered.data.choices.every((c) => c.value.includes('wolf') || c.name.toLowerCase().includes('wolf')));
+  assert.equal(getHelp('Traitor Wolf', {}).kind, 'role', 'display name resolves without autocomplete');
+  assert.equal(getHelp('Traitor Wolf', {}).roleName, 'Traitor Wolf');
 });
 
 test('every registered command has a help entry and no phantom command is claimed', () => {

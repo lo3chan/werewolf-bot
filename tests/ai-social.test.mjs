@@ -287,7 +287,7 @@ describe('help compendium §6', () => {
     assert.ok(ac.data.choices.length >= 20);
     const filtered = autocompleteRoles('wolf');
     assert.ok(filtered.data.choices.length > 0);
-    assert.ok(filtered.data.choices.every((c) => c.value.includes('wolf')));
+    assert.ok(filtered.data.choices.every((c) => c.value.includes('wolf') || c.name.toLowerCase().includes('wolf')));
   });
 });
 

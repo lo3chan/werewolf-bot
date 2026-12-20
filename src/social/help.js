@@ -26,6 +26,12 @@ import { nextPhaseTimes, rel, shortTime } from '../time/discordTime.js';
 // the real role had no card.
 export const ALL_ROLES = Object.freeze(Object.keys(ROLES));
 
+// Human-facing role name from the engine registry (Traitor Wolf, Forger Wolf,
+// Insurance Fraudster, ...). Falls back to the id only for an unknown id.
+export function roleDisplayName(roleId) {
+  return ROLES[roleId]?.name ?? roleId;
+}
+
 const C = (alignment, win, syntax, edgeNotes) => ({ alignment, win, syntax, edgeNotes });
 
 // Plain-English role guides. Field names stay (alignment/win/syntax/edgeNotes)
@@ -429,13 +435,13 @@ export function toHelpResponse(card) {
 // focused option text, capped at 25 choices per the docs.
 export function autocompleteRoles(focused = '') {
   const q = String(focused ?? '').trim().toLowerCase();
-  const matches = ALL_ROLES.filter((r) => (q === '' ? true : r.includes(q))).slice(
-    0,
-    AUTOCOMPLETE_CHOICE_LIMIT,
-  );
+  const matches = ALL_ROLES
+    .map((id) => ({ id, name: roleDisplayName(id) }))
+    .filter((r) => (q === '' ? true : r.id.toLowerCase().includes(q) || r.name.toLowerCase().includes(q)))
+    .slice(0, AUTOCOMPLETE_CHOICE_LIMIT);
   return {
     type: AUTOCOMPLETE_CALLBACK_TYPE,
-    data: { choices: matches.map((r) => ({ name: r, value: r })) },
+    data: { choices: matches.map((r) => ({ name: r.name.slice(0, 100), value: r.id })) },
   };
 }
 
@@ -564,7 +570,11 @@ export function getHelp(roleId = null, gameSettings = {}, nowMs = Date.now()) {
       sections,
     };
   }
-  const key = String(roleId).trim().toLowerCase();
+  let key = String(roleId).trim().toLowerCase();
+  if (!ROLE_CARDS[key]) {
+    const byDisplayName = ALL_ROLES.find((id) => roleDisplayName(id).toLowerCase() === key);
+    if (byDisplayName && ROLE_CARDS[byDisplayName]) key = byDisplayName;
+  }
   const card = ROLE_CARDS[key];
   if (!card) {
     if (COMMAND_HELP[key]) return commandCard(key);

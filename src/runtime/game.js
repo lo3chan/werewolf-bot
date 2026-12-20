@@ -580,16 +580,18 @@ export class GameManager {
   }
 
   /**
-   * Public role-composition text (names, counts and role descriptions only,
-   * never player mappings or Discord role ids). Sorted deterministically by
-   * team, then display name. Fits Discord's 2000-char cap without slicing a
-   * line: if a huge setup overflows, later descriptions are omitted whole.
+   * Public role-composition chunks (names, counts and role descriptions
+   * only, never player mappings or Discord role ids). Sorted
+   * deterministically by team, then display name. Every entry appears
+   * exactly once WITH its description: entries are never split across
+   * messages and descriptions are never stripped — large setups simply
+   * span multiple consecutive messages.
    */
-  _roleListPost(roles) {
-    // The Discord adapter appends a 101-character action reminder (plus a
-    // newline) to every send; reserve that room so the final line is never
-    // sliced by Discord's 2000-character cap.
-    const POST_CAP = 1898;
+  _roleListPosts(roles) {
+    // The Discord adapter appends ACTION_REMINDER (104 chars, plus the
+    // joining newline) to every send and slices at 2000 characters, so
+    // reserve that room: 2000 - 104 - 1 = 1895 (inside the old 1898 cap).
+    const POST_CAP = 1895;
     const teamOrder = { wolf: 0, village: 1, neutral: 2 };
     const teamLabel = { wolf: 'Wolf team', village: 'Village team', neutral: 'Neutral' };
     const grouped = new Map();
@@ -614,50 +616,75 @@ export class GameManager {
       if (ta !== tb) return ta - tb;
       return a.label < b.label ? -1 : a.label > b.label ? 1 : 0;
     });
-    const render = (withDesc) => {
-      const lines = ['**Roles in this game**'];
-      let lastTeam = null;
-      for (let i = 0; i < entries.length; i += 1) {
-        const entry = entries[i];
-        if (entry.team !== lastTeam) {
-          lines.push(`**${teamLabel[entry.team] ?? 'Other'}**`);
-          lastTeam = entry.team;
-        }
-        const suffix = entry.count > 1 ? ` x${entry.count}` : '';
-        lines.push(withDesc[i]
-          ? `- **${entry.label}**${suffix} - ${entry.desc}`
-          : `- **${entry.label}**${suffix}`);
-      }
-      return lines.join('\n');
+    if (!entries.length) return ['**Roles in this game**'];
+    const entryLine = (entry) =>
+      `- **${entry.label}**${entry.count > 1 ? ` x${entry.count}` : ''} - ${entry.desc}`;
+    const chunks = [];
+    let lines = ['**Roles in this game**'];
+    let lastTeam = null;
+    const flush = () => {
+      chunks.push(lines.join('\n'));
+      lines = ['**Roles in this game** (continued)'];
+      lastTeam = null;
     };
-    const withDesc = entries.map(() => true);
-    let content = render(withDesc);
-    for (let i = entries.length - 1; content.length > POST_CAP && i >= 0; i -= 1) {
-      if (withDesc[i]) {
-        withDesc[i] = false;
-        content = render(withDesc);
+    for (const entry of entries) {
+      const line = entryLine(entry);
+      const heading = `**${teamLabel[entry.team] ?? 'Other'}**`;
+      const needHeading = entry.team !== lastTeam;
+      const candidate = [...lines, ...(needHeading ? [heading] : []), line].join('\n');
+      if (candidate.length <= POST_CAP) {
+        if (needHeading) lines.push(heading);
+        lines.push(line);
+        lastTeam = entry.team;
+        continue;
       }
+      if (lines.length > 1) flush();
+      // Fresh chunk: heading is always needed again so the chunk reads
+      // standalone. A single entry longer than the cap is still emitted
+      // unsplit in its own chunk (defensive; no real description is).
+      const solo = [...lines, heading, line].join('\n');
+      if (solo.length <= POST_CAP || lines.length === 1) {
+        if (solo.length <= POST_CAP) {
+          lines.push(heading, line);
+        } else {
+          const soloNoHeading = [...lines, line].join('\n');
+          if (soloNoHeading.length <= POST_CAP) lines.push(line);
+          else lines.push(heading, line);
+        }
+      } else {
+        lines.push(heading, line);
+      }
+      lastTeam = entry.team;
     }
-    while (content.length > POST_CAP) {
-      const lines = content.split('\n');
-      if (lines.length <= 1) break;
-      lines.pop();
-      content = lines.join('\n');
-    }
-    return content.length > POST_CAP ? '**Roles in this game**' : content;
+    chunks.push(lines.join('\n'));
+    return chunks;
+  }
+
+  /** First chunk only — kept for existing callers/tests; see _roleListPosts. */
+  _roleListPost(roles) {
+    return this._roleListPosts(roles)[0];
   }
 
   /** Best-effort public role list + its own pin slot; never aborts start. */
   async _postRoleList(guildId, roles) {
-    try {
-      const content = this._roleListPost(roles);
-      const id = await this.io.send('village-square', {
-        content,
-        allowedMentions: { parse: [] },
-      });
-      if (id) await this._pinSlot(guildId, 'roles', id);
-    } catch (err) {
-      this.log?.warn?.(`[runtime] role list post failed: ${err?.message ?? err}`);
+    let firstId = null;
+    for (const content of this._roleListPosts(roles)) {
+      try {
+        const id = await this.io.send('village-square', {
+          content,
+          allowedMentions: { parse: [] },
+        });
+        if (id && !firstId) firstId = id;
+      } catch (err) {
+        this.log?.warn?.(`[runtime] role list post failed: ${err?.message ?? err}`);
+      }
+    }
+    if (firstId) {
+      try {
+        await this._pinSlot(guildId, 'roles', firstId);
+      } catch (err) {
+        this.log?.warn?.(`[runtime] pin roles failed: ${err?.message ?? err}`);
+      }
     }
   }
 
@@ -1082,6 +1109,16 @@ export class GameManager {
         this.io.dm(p, { content: this._roleCard(roleId, rolesByUser, this._game(guildId)?.settings ?? game.settings, this.clock(), p) }),
       ).catch(() => false);
       if (!delivered) dmFailures.push(p);
+    }
+    // Visible in the village, not just the admin reply: a player whose DMs
+    // are closed never saw their card and must know to run /myrole. Count
+    // only — naming the players would tell everyone who got a card (and,
+    // by elimination, invite role guesses).
+    if (dmFailures.length > 0) {
+      await this._safeSend('village-square', {
+        content: `_${dmFailures.length} player${dmFailures.length === 1 ? '' : 's'} could not be DM'd (DMs closed) — if you did not receive your role card, please run /myrole to see it._`,
+        allowedMentions: { parse: [] },
+      });
     }
     await this._safeSend('village-square', buildRoleCheckButton());
 

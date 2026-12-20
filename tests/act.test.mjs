@@ -15,6 +15,7 @@ import { openDb } from '../src/store/db.js';
 import { GameManager, ABILITIES } from '../src/runtime/game.js';
 import { buildCommands } from '../src/runtime/commands.js';
 import { COMMAND_ACCESS } from '../src/runtime/access.js';
+import { ROLES } from '../src/engine/roles.js';
 import { createRouter } from '../src/runtime/router.js';
 
 const GUILD = '111111111111111111';
@@ -332,7 +333,11 @@ describe('/act autocomplete', () => {
     for (const choice of i.responded[0]) {
       assert.ok(typeof choice.value === 'string' && choice.value.length > 0, 'choices carry role ids');
       assert.ok(choice.name.length > 0 && choice.name.length <= 100, 'choice names fit Discord limits');
+      const expected = ROLES[choice.value]?.name ?? choice.value;
+      assert.equal(choice.name, expected, 'choice label is the display role name, not the raw id');
     }
+    assert.ok(i.responded[0].some((c) => c.value === 'seer' && c.name === 'Seer'));
+    assert.ok(i.responded[0].some((c) => c.value === 'wolf-seer' && c.name === 'Wolf Seer (Bloodhound)'));
     const all = fakeInteraction({ commandName: 'help', autocomplete: true, strings: { __focused: '' } });
     await h.router.handle(all);
     assert.ok(all.responded[0].length > 0, 'empty focus lists roles');

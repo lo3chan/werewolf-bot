@@ -75,7 +75,7 @@ the one-time Discord-side permissions setup.
 ## Slash commands
 
 `/game` (admin), `/config` (admin), `/phase` (admin), `/close` (admin),
-`/act`, `/rumor`, `/lastwords`, `/myrole`, `/help`, `/taunt` (public).
+`/act`, `/rumor`, `/lastwords`, `/myrole`, `/taunt` (players), `/help` (public).
 
 `/act` has no slash options: it is the only surface for role abilities. Bare
 `/act` opens the role-tailored interactive action panel, and `/myrole` attaches
@@ -89,7 +89,9 @@ Hunter (social) command left. Games with more than 25 players page through
 targets with the panel's page controls. Small-print subtext reminder footers read: "-# Use /act to
 open the actions menu | /help for more information about the game. Works in
 DMs and chat." The panel works in DMs and server chat, and the server
-re-validates role, phase, cooldowns and targets on submit.
+re-validates role, phase, cooldowns and targets on submit. The Assassin's pick
+kills instantly when chosen from the panel (day or night) and demotes the
+Assassin to Villager, with no "Change it" undo on the confirmation. Role cards are DM'd spoiler-free at game start; if DMs are closed, the bot posts a public count-only notice asking affected players to run `/myrole`, which re-sends the same card privately. The public role-composition post in `#village-square` always shows every role and description - long lists split across consecutive `**Roles in this game**` messages (later ones marked `(continued)`) and the first is pinned, so nothing is truncated.
 
 Forger Wolf flow: open `/act`, choose Forge, pick the player, then enter the
 role name in the pop-up form that opens (free text, max 100 characters). The

@@ -469,7 +469,7 @@ describe('E2E-7 poll edges, eclipse, help compendium (§5.1 §4.1 §6)', () => {
     assert.equal(unknown.kind, 'unknown-role');
     const ac = autocompleteRoles('wolf');
     assert.ok(ac.data.choices.length <= 25);
-    assert.ok(ac.data.choices.every((c) => c.value.includes('wolf')));
+    assert.ok(ac.data.choices.every((c) => c.value.includes('wolf') || c.name.toLowerCase().includes('wolf')));
     assert.ok(ALL_ROLES.length >= 20);
     const resp = toHelpResponse(card);
     assert.ok((resp.data.flags & EPHEMERAL_FLAG) !== 0); // §1.3 ephemeral-first

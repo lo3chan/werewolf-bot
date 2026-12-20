@@ -14,7 +14,7 @@
 
 import { SlashCommandBuilder, PermissionFlagsBits } from 'discord.js';
 import { COMMAND_ACCESS, ADMIN_PERMISSIONS } from './access.js';
-import { ALL_ROLES } from '../social/help.js';
+import { ALL_ROLES, roleDisplayName } from '../social/help.js';
 import { MAX_LAST_WORDS } from '../social/lastwords.js';
 
 export function buildCommands() {
@@ -103,7 +103,7 @@ export function buildCommands() {
 export function autocompleteRole(focused = '') {
   const q = String(focused).toLowerCase();
   return (ALL_ROLES ?? [])
-    .map((r) => (typeof r === 'string' ? { id: r, name: r } : { id: r.id ?? r.role ?? r, name: r.name ?? r.id ?? r }))
+    .map((r) => (typeof r === 'string' ? { id: r, name: roleDisplayName(r) } : { id: r.id ?? r.role ?? r, name: r.name ?? r.id ?? r }))
     .filter((r) => !q || r.id.toLowerCase().includes(q) || r.name.toLowerCase().includes(q))
     .slice(0, 25);
 }

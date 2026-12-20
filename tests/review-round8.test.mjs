@@ -3,6 +3,8 @@
 // D2 a stale vote button from an earlier ballot/game must not register.
 // D3 cancel is single-flight per guild.
 // D4 a synchronous dm() returning false must not throw after roles commit.
+// D5 a DM failure must be visible in #village-square (count + /myrole,
+//    no names/roles/pings) — not only in the /game start admin reply.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -31,7 +33,7 @@ function makeIo() {
     async revokeChannel() {},
     async setSilence() {},
     async setSilenceBulk() {},
-    async send(target, payload) { calls.sends.push({ target, content: payload.content ?? '' }); return 'msg-' + calls.sends.length; },
+    async send(target, payload) { calls.sends.push({ target, content: payload.content ?? '', payload }); return 'msg-' + calls.sends.length; },
     async editMessage() {},
     async dm() { return false; },
   };
@@ -117,5 +119,64 @@ describe('review round 8', () => {
     io.dm = () => false;
     const { res } = await startedGame(io);
     assert.equal(res.ok, true, res.content);
+  });
+
+  it('D5: DM failures post a public village notice with the count and /myrole, no names, roles or pings', async () => {
+    const io = makeIo(); // dm() returns false for every player
+    const { res, store } = await startedGame(io);
+    assert.equal(res.ok, true, res.content);
+    // The existing admin reply keeps its warning (count + /myrole).
+    assert.match(res.content, /4 player\(s\) could not be DM'd \(DMs closed\) — they must use \/myrole/);
+    // The public notice is a separate message in #village-square, because
+    // start() can run outside the slash command where the admin reply is
+    // never seen by the affected players.
+    const notices = io.calls.sends.filter(
+      (s) => s.target === 'village-square' && /could not be DM'd/.test(s.content),
+    );
+    assert.equal(notices.length, 1, `expected exactly one DM notice, got ${notices.length}: ${JSON.stringify(io.calls.sends.map((s) => s.content))}`);
+    const notice = notices[0];
+    assert.match(notice.content, /^_4 players could not be DM'd \(DMs closed\)/, 'notice carries the failure count');
+    assert.match(notice.content, /\/myrole/, 'notice tells the affected players how to see their card');
+    // Non-spoiling: no player ids, mentions, or role names in the notice.
+    for (const id of ['u1', 'u2', 'u3', 'u4']) {
+      assert.ok(!notice.content.includes(`<@${id}>`), `notice must not mention ${id}`);
+      assert.ok(!notice.content.includes(id), `notice must not name player id ${id}`);
+    }
+    for (const roleName of ['wolf', 'seer', 'doctor', 'villager', 'Traitor', 'Mason']) {
+      assert.ok(!new RegExp(`\\b${roleName}\\b`, 'i').test(notice.content), `notice must not name a role: ${roleName}`);
+    }
+    // Nobody is pinged, and parse is never combined with explicit arrays.
+    assert.deepEqual(notice.payload.allowedMentions, { parse: [] });
+    // The dealt roles themselves are unaffected by the failed DMs.
+    const dealt = store.getPlayers('guild:' + GUILD).map((p) => String(p.role).split(':')[0]);
+    assert.deepEqual([...dealt].sort(), ['doctor', 'seer', 'villager', 'wolf'], `all roles dealt despite DM failures: ${dealt}`);
+  });
+
+  it('D5: a single DM failure uses the singular count in the village notice', async () => {
+    const io = makeIo();
+    let dmCalls = 0;
+    io.dm = async () => { dmCalls += 1; return dmCalls > 1; }; // only the first player fails
+    const { res } = await startedGame(io);
+    assert.equal(res.ok, true, res.content);
+    assert.match(res.content, /1 player\(s\) could not be DM'd/);
+    const notice = io.calls.sends.find(
+      (s) => s.target === 'village-square' && /could not be DM'd/.test(s.content),
+    );
+    assert.ok(notice, 'village notice posted for the one failure');
+    assert.match(notice.content, /^_1 player could not be DM'd \(DMs closed\)/, 'singular wording');
+    assert.match(notice.content, /\/myrole/);
+    assert.deepEqual(notice.payload.allowedMentions, { parse: [] });
+  });
+
+  it('D5: when every DM succeeds, no village notice is posted', async () => {
+    const io = makeIo();
+    io.dm = async () => true;
+    const { res } = await startedGame(io);
+    assert.equal(res.ok, true, res.content);
+    assert.doesNotMatch(res.content, /could not be DM'd/, 'admin reply has no warning when all DMs landed');
+    const notices = io.calls.sends.filter(
+      (s) => s.target === 'village-square' && /could not be DM'd/.test(s.content),
+    );
+    assert.equal(notices.length, 0, 'no DM-failure notice when every DM succeeded');
   });
 });

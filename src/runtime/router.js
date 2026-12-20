@@ -993,7 +993,7 @@ export function createRouter({ manager, io, log = console, isAdmin = null, onCon
     }
     try {
       const focused = interaction.options.getFocused() ?? '';
-      return interaction.respond(autocompleteRole(focused).map((r) => ({ name: `${r.name} (${r.id})`.slice(0, 100), value: r.id })));
+      return interaction.respond(autocompleteRole(focused).map((r) => ({ name: String(r.name).slice(0, 100), value: r.id })));
     } catch {
       try { return await interaction.respond([]); } catch { return undefined; }
     }

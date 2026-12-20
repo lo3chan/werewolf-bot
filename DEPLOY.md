@@ -124,12 +124,14 @@ forward-compatible needs a volume restore from backup.
    *OAuth2 user token* edit per-command role permissions - a bot token gets
    `403 Bots cannot use this endpoint` (code 20001). So:
    **Server Settings -> Integrations -> Werewolf -> Manage** and add
-   `@Werewolf Player` to `/act`, `/rumor`, `/lastwords`, `/myrole`, `/help` and
-   `/taunt`. There are no per-ability commands and `/act` has no slash options:
-   bare `/act` opens the interactive action panel (also attached by `/myrole`),
-   and players pick targets with select menus in DMs and server chat.
-   `/game`, `/config`, `/phase` and `/close` are already hidden from anyone
-   without **Manage Server** via `default_member_permissions`.
+   `@Werewolf Player` to `/act`, `/rumor`, `/lastwords`, `/myrole` and `/taunt`
+   (`/help` stays public for everyone, so it needs no overwrite). There are no
+   per-ability commands and `/act` has no slash options: bare `/act` opens the
+   interactive action panel (also attached by `/myrole`), and players pick
+   targets with select menus in DMs and server chat. `/game`, `/config`,
+   `/phase` and `/close` are already hidden from anyone without **Manage
+   Server** via `default_member_permissions`, so the one-time visibility step
+   only covers the five player commands.
 
 ## Operating notes
 

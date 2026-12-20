@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { openDb } from '../src/store/db.js';
 import { GameManager } from '../src/runtime/game.js';
 import { ROLES } from '../src/engine/roles.js';
+import { detailedRoleDescription } from '../src/social/roleDescriptions.js';
 
 const GUILD = '111111111111111111';
 const DAY_NOW = Date.parse('2026-12-15T15:00:00Z'); // 10:00 EST
@@ -20,6 +21,7 @@ function makeIo(opts = {}) {
   const calls = { pins: [], sends: [], cleared: 0 };
   let seq = 0;
   let roleMessageId = null;
+  let rolePostsSeen = 0;
   return {
     calls,
     async assignRole() {},
@@ -39,9 +41,13 @@ function makeIo(opts = {}) {
       const content = payload.content ?? '';
       const isRolePost = content.startsWith('**Roles in this game**');
       if (isRolePost && opts.sendFailRole) throw new Error('send boom');
+      if (isRolePost) {
+        rolePostsSeen += 1;
+        if (opts.sendFailRoleN != null && rolePostsSeen === opts.sendFailRoleN) throw new Error('send boom');
+      }
       seq += 1;
       const id = `msg-${seq}`;
-      if (isRolePost) roleMessageId = id;
+      if (isRolePost && roleMessageId == null) roleMessageId = id;
       calls.sends.push({ id, target, content, payload });
       return id;
     },
@@ -262,24 +268,120 @@ describe('role-list-post: public pinned role composition per game', () => {
     assert.equal(manager._roleListPost(null), '**Roles in this game**');
   });
 
-  it('degrades huge setups within 2000 chars without slicing lines or throwing', () => {
+  it('splits huge setups across messages: every role described exactly once, no sliced lines', () => {
     const { manager } = harness(makeIo());
     const huge = [...Object.keys(ROLES), ...Object.keys(ROLES)];
-    const content = manager._roleListPost(huge);
-    assert.ok(content.length <= 2000, `content is ${content.length} chars`);
-    assert.equal(content, manager._roleListPost([...huge].reverse()), 'degradation is deterministic');
-    assert.match(content, /^\*\*Roles in this game\*\*/);
-    for (const role of Object.values(ROLES)) {
-      assert.ok(content.includes(`- **${role.name}**`), `role ${role.id} missing from huge setup`);
+    const chunks = manager._roleListPosts(huge);
+    assert.ok(chunks.length > 1, `huge setup splits into multiple messages (got ${chunks.length})`);
+    assert.equal(chunks[0], manager._roleListPost(huge), 'single-post helper returns the first chunk unchanged');
+    assert.ok(chunks[0].startsWith('**Roles in this game**\n'));
+    for (const extra of chunks.slice(1)) {
+      assert.ok(extra.startsWith('**Roles in this game** (continued)'), 'later chunks carry the continued header');
     }
-    for (const line of content.split('\n')) {
-      assert.match(
-        line,
-        /^(?:\*\*Roles in this game\*\*|\*\*[^*]+\*\*|- \*\*[^*]+\*\*(?: x\d+)?(?: - .+)?)$/,
-        `invalid or sliced line: ${line}`,
-      );
+    const joined = chunks.join('\n');
+    for (const [id, role] of Object.entries(ROLES)) {
+      if (id === 'apprentice') continue; // rendered as "Apprentice (Mentor)" only with a mentor
+      const needle = `- **${role.name}**`;
+      assert.equal(joined.split(needle).length - 1, 1, `role ${id} (${role.name}) appears exactly once across chunks`);
+      assert.ok(joined.includes(detailedRoleDescription(id)), `description for ${id} (${role.name}) present in chunks`);
     }
-    assert.ok(!content.endsWith('...'), 'no mid-word ellipsis truncation');
-    assert.ok(!content.includes('\uFFFD'), 'no replacement chars');
+    assert.ok(/- \*\*Traitor Wolf\*\*(?: x\d+)? - /.test(joined), 'Traitor Wolf keeps its description (photo bug case)');
+    assert.ok(!/^- \*\*Traitor Wolf\*\*$/m.test(joined), 'Traitor Wolf is not left description-less');
+    for (const chunk of chunks) {
+      assert.ok(chunk.length <= 1898, `chunk is ${chunk.length} chars (cap 1898 incl. adapter reminder reserve)`);
+      assert.ok(chunk.length <= 2000, 'chunk under Discord cap');
+      for (const line of chunk.split('\n')) {
+        assert.match(
+          line,
+          /^(?:\*\*Roles in this game\*\*(?: \(continued\))?|\*\*[^*]+\*\*|- \*\*[^*]+\*\*(?: x\d+)?(?: - .+)?)$/,
+          `invalid or sliced line: ${line}`,
+        );
+        if (line.startsWith('- **')) {
+          assert.match(line, / - .+/, `every entry line carries a description: ${line}`);
+        }
+      }
+      assert.ok(!chunk.endsWith('...'), 'no mid-word ellipsis truncation');
+      assert.ok(!chunk.includes('\uFFFD'), 'no replacement chars');
+    }
+    assert.deepEqual(chunks, manager._roleListPosts([...huge].reverse()), 'chunking is deterministic regardless of input order');
+    assert.deepEqual(chunks, manager._roleListPosts(huge), 'chunking is stable on repeat');
+  });
+
+  it('15-player-style setup includes Traitor Wolf with description across chunks', () => {
+    const { manager } = harness(makeIo());
+    const fifteen = [
+      'wolf', 'wolf-cub', 'alpha-wolf', 'nightmare-wolf', 'silencer-wolf', 'white-werewolf',
+      'seer', 'detective', 'doctor', 'witch', 'mason', 'apprentice:seer',
+      'villager', 'villager', 'tanner',
+    ];
+    const chunks = manager._roleListPosts(fifteen);
+    const joined = chunks.join('\n');
+    for (const chunk of chunks) assert.ok(chunk.length <= 1898, `chunk ${chunk.length} <= 1898`);
+    assert.ok(joined.includes('- **Traitor Wolf** - '), 'Traitor Wolf entry present with description');
+    assert.ok(joined.includes(detailedRoleDescription('white-werewolf')), 'Traitor Wolf description present');
+    assert.equal(joined.split('- **Traitor Wolf**').length - 1, 1, 'Traitor Wolf appears exactly once');
+    for (const name of ['Silencer Wolf', 'Nightmare Wolf', 'Witch', 'Apprentice (Seer)', 'Insurance Fraudster']) {
+      assert.equal(joined.split(`- **${name}**`).length - 1, 1, `${name} exactly once`);
+    }
+    assert.equal(joined.split('- **Villager**').length - 1, 1, 'Villager aggregated once');
+    assert.ok(joined.includes('- **Villager** x2 - '), 'Villager x2 count kept');
+    assert.ok(!joined.includes('white-werewolf'), 'internal role id not exposed');
+    assert.ok(!joined.includes('apprentice:seer'), 'raw apprentice id not exposed');
+  });
+
+  it('posts multiple chunks in order to village-square and pins only the first', async () => {
+    const roles = [
+      'wolf', 'wolf-cub', 'alpha-wolf', 'nightmare-wolf', 'silencer-wolf', 'white-werewolf',
+      'seer', 'detective', 'doctor', 'witch', 'mason', 'mason', 'apprentice:seer',
+      'villager', 'tanner',
+    ];
+    const { io, runOf } = await startWith({ roles });
+    const posts = rolePostSends(io);
+    assert.ok(posts.length > 1, `expected multiple role-post messages, got ${posts.length}`);
+    assert.ok(posts[0].content.startsWith('**Roles in this game**\n'));
+    for (const extra of posts.slice(1)) {
+      assert.ok(extra.content.startsWith('**Roles in this game** (continued)'), 'continued header on later chunks');
+    }
+    for (const p of posts) {
+      assert.ok(p.content.length <= 1898);
+      assert.equal(p.payload.allowedMentions?.parse?.length, 0, 'chunk never pings');
+      assert.equal(p.target, 'village-square');
+    }
+    const { manager: m2 } = harness(makeIo());
+    assert.deepEqual(posts.map((p) => p.content), m2._roleListPosts(roles), 'sent chunks match the chunked renderer in order');
+    const run = runOf();
+    assert.equal(run.pinnedRolesId, posts[0].id, 'first chunk held in roles pin slot');
+    assert.ok(io.calls.pins.some((p) => p.pinned && p.messageId === posts[0].id && p.channel === 'village-square'));
+    assert.ok(!io.calls.pins.some((p) => p.pinned && p.messageId === posts[1].id), 'later chunks are not pinned');
+    const joined = posts.map((p) => p.content).join('\n');
+    assert.ok(joined.includes('- **Traitor Wolf** - '), 'Traitor Wolf described in posted chunks');
+  });
+
+  it('tolerates a failure sending a later chunk without aborting start or losing the pin', async () => {
+    const roles = [
+      'wolf', 'wolf-cub', 'alpha-wolf', 'nightmare-wolf', 'silencer-wolf', 'white-werewolf',
+      'seer', 'detective', 'doctor', 'witch', 'mason', 'mason', 'apprentice:seer',
+      'villager', 'tanner',
+    ];
+    const { io, runOf, warnings } = await startWith({ roles, io: { sendFailRoleN: 2 } });
+    const run = runOf();
+    assert.ok(run.pinnedStoryId && run.pinnedPollId, 'start still pinned story and ballot');
+    assert.equal(run.pinnedRolesId, rolePostSends(io)[0]?.id, 'first chunk still pinned despite later-chunk failure');
+    assert.ok(warnings.some((w) => /role list post failed/.test(w)), 'later-chunk failure is warned');
+  });
+
+  it('handles empty, single and unknown role lists without losing entries', () => {
+    const { manager } = harness(makeIo());
+    assert.deepEqual(manager._roleListPosts(null), ['**Roles in this game**']);
+    assert.deepEqual(manager._roleListPosts([]), ['**Roles in this game**']);
+    assert.deepEqual(manager._roleListPosts(['', '  ', undefined]), ['**Roles in this game**']);
+    assert.equal(manager._roleListPost(null), '**Roles in this game**');
+    const single = manager._roleListPosts(['wolf']);
+    assert.equal(single.length, 1);
+    assert.ok(single[0].includes('- **Wolf** - '), 'single entry described');
+    const unknown = manager._roleListPosts(['not-a-real-role']);
+    assert.equal(unknown.length, 1);
+    assert.ok(unknown[0].includes('- **Unknown role** - Unknown role.'), 'unknown entry described');
+    assert.ok(!unknown[0].includes('not-a-real-role'), 'raw unknown id not leaked');
   });
 });
