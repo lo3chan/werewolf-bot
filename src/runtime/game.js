@@ -342,8 +342,9 @@ export function engineConfigFromBoard(board) {
     tannerMode: (t.tannerMode === 'Shared Win on Night 3 Death' || t.tannerMode === 'Shared Win on Rolled-Night Hang') ? 'shared' : 'instant',
     doctorRepeatHeal: Boolean(t.doctorRepeat),
     trapperCharges: t.trapperCharges ?? 1,
-    // §3.1/§8.2 default is REVOKE the lodge; Double-Agent Mode is opt-in.
-    alphaDoubleAgent: t.alphaMasonRevoke === false,
+    // Infected Masons keep #mason-lodge by default (Double-Agent Mode);
+    // an explicit Revoke Mason on infect toggle can still remove it.
+    alphaDoubleAgent: t.alphaMasonRevoke !== true,
     collaboratorDenAccess: Boolean(t.collaboratorDenAccess),
     forgerMode: t.forgerMode ?? 'Replace Last Words',
   };

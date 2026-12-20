@@ -301,7 +301,7 @@ describe('config §3.1 schema', () => {
     assert.equal(s.roleTweaks.drunkAwakenNight, 3);
     assert.equal(s.roleTweaks.trapperCharges, 1);
     assert.equal(s.roleTweaks.collaboratorDenAccess, false);
-    assert.equal(s.roleTweaks.alphaMasonRevoke, true);
+    assert.equal(s.roleTweaks.alphaMasonRevoke, false, 'infected Masons keep the lodge by default');
     assert.equal(s.roleTweaks.forgerMode, 'Replace Last Words');
     assert.ok(typeof s.ai.theme === 'string' && s.ai.theme.length > 0);
     assert.deepEqual(defaultSettings, s);

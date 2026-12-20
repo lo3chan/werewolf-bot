@@ -39,7 +39,7 @@ export const roleTweaksSchema = z.object({
   doctorRepeat: z.boolean().default(false),
   trapperCharges: z.number().int().min(0).max(10).default(1),
   collaboratorDenAccess: z.boolean().default(false),
-  alphaMasonRevoke: z.boolean().default(true),
+  alphaMasonRevoke: z.boolean().default(false), // default: infected Masons keep the lodge as double agents
   forgerMode: z.enum(['Replace Last Words', 'Mangle Role Reveal', 'Choice']).default('Replace Last Words'),
 });
 

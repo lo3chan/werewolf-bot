@@ -109,13 +109,13 @@ function tabControls(tab, s, nowMs = Date.now()) {
           `Doctor repeat heal: **${tweaks.doctorRepeat ? 'yes' : 'no'}**`,
           `Trapper charges: **${tweaks.trapperCharges ?? 1}**`,
           `Collaborator den access: **${tweaks.collaboratorDenAccess ? 'on' : 'off'}**`,
-          `Alpha Mason revoke: **${tweaks.alphaMasonRevoke === false ? 'off — Double-Agent Mode (turned Mason keeps lodge)' : 'on (turned Mason loses lodge)'}**`,
+          `Alpha Mason revoke: **${tweaks.alphaMasonRevoke === true ? 'on (turned Mason loses lodge)' : 'off — Double-Agent Mode (turned Mason keeps lodge)'}**`,
           `Forger mode: **${tweaks.forgerMode ?? 'Replace Last Words'}**`,
         ],
         controls: [
           { type: 'toggle', key: 'doctorRepeat', label: 'Doctor repeat heal', on: Boolean(tweaks.doctorRepeat) },
           { type: 'toggle', key: 'collaboratorDenAccess', label: 'Collaborator den', on: Boolean(tweaks.collaboratorDenAccess) },
-          { type: 'toggle', key: 'alphaMasonRevoke', label: 'Revoke Mason on infect (off = Double-Agent)', on: tweaks.alphaMasonRevoke !== false },
+          { type: 'toggle', key: 'alphaMasonRevoke', label: 'Revoke Mason on infect (off = Double-Agent)', on: tweaks.alphaMasonRevoke === true },
         ],
         selects: [
           {

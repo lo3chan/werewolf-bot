@@ -277,13 +277,13 @@ describe('blind: resolver edges (§5.2 + §8.2)', () => {
     }
   });
 
-  it('infect mason: lodge revoked by default, kept in double-agent mode', () => {
+  it('infect mason: lodge kept by default, explicit revoke removes it', () => {
     let st = NIGHT(1, [P('a', 'alpha-wolf'), P('m', 'mason')]);
     let out = resolveNight(st, { infect: { alphaId: 'a', target: 'm' } });
-    assert.equal(out.conversions[0].lodgeRevoked, true);
-    st = NIGHT(1, [P('a', 'alpha-wolf'), P('m', 'mason')], { config: { alphaDoubleAgent: true } });
-    out = resolveNight(st, { infect: { alphaId: 'a', target: 'm' } });
     assert.equal(out.conversions[0].lodgeRevoked, false);
+    st = NIGHT(1, [P('a', 'alpha-wolf'), P('m', 'mason')], { config: { alphaDoubleAgent: false } });
+    out = resolveNight(st, { infect: { alphaId: 'a', target: 'm' } });
+    assert.equal(out.conversions[0].lodgeRevoked, true);
   });
 
   it('infect converts a collaborator but fizzles on another wolf; armed trapper kills the alpha instead', () => {

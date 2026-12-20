@@ -79,7 +79,7 @@ export function resolveNight(state, actions = {}) {
     tannerMode: 'instant', // §3.1/§8.1
     doctorRepeatHeal: false, // §3.1 toggle; false = classic no-repeat
     trapperCharges: 1, // §3.1 default 1/game
-    alphaDoubleAgent: false, // §3.1: Revoke #mason-lodge access (default)
+    alphaDoubleAgent: true, // default: infected Mason keeps #mason-lodge as a double agent
     forgerMode: 'Replace Last Words', // §3.1: what a forge does to the reveal
     ...(state.config ?? {}),
   };

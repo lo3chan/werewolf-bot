@@ -780,11 +780,28 @@ describe('spec conformance: night outcomes reach Discord', () => {
       'the infected player gets #wolf-den access',
     );
     assert.ok(
-      h.io.calls.revoke?.some?.((g) => g.userId === victim && g.name === 'mason-lodge') !== false,
-      'mason lodge is revoked unless Double-Agent Mode (§8.2)',
+      !h.io.calls.revoke?.some?.((g) => g.userId === victim && g.name === 'mason-lodge'),
+      'infected mason keeps #mason-lodge by default (Double-Agent Mode)',
     );
     assert.ok(h.io.calls.dms.some((d) => d.userId === victim && /turned/i.test(d.payload.content)),
       'the converted player is told privately');
+  });
+
+  it('§8.2 explicit Revoke Mason on infect removes lodge access', async () => {
+    const h = harness();
+    await lobbyWith(h.manager, ['u1', 'u2', 'u3', 'u4', 'u5', 'u6']);
+    await h.manager.start({
+      guildId: GUILD,
+      actorId: 'u1',
+      overrides: { roles: ['alpha-wolf', 'mason', 'mason', 'seer', 'villager', 'villager'], config: { alphaDoubleAgent: false } },
+    });
+    const alpha = userWithRole(h.store, 'alpha-wolf');
+    const victim = h.store.getPlayers(`guild:${GUILD}`).filter((p) => p.role === 'mason')[0].userId;
+    await h.manager.submit({ guildId: GUILD, actorId: alpha, ability: 'infect', targets: [victim] });
+    await h.manager.resolveDawn(GUILD);
+    assert.equal(roleOf(h.store, victim), 'wolf');
+    assert.ok(h.io.calls.revoke?.some((g) => g.userId === victim && g.name === 'mason-lodge'),
+      'opt-in revoke still removes the infected Mason from #mason-lodge');
   });
 
   it('witch ward cannot stop an infection and does not spend the charge', async () => {

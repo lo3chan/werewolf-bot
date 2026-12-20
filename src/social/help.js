@@ -91,7 +91,7 @@ export const ROLE_CARDS = {
     'Wolf Team',
     'Your team wins once the living wolves (including a Collaborator) equal or outnumber everyone else.',
     'Open `/act` each night, choose Infect, and pick a player from the menu. Once per game, and it replaces the pack maul that night.',
-    'The victim becomes a Wolf instead of dying; no heal or ward can stop the conversion, but an armed trap cancels it.\n- You can infect once per game. You cannot infect a Wolf, a wolf variant, or the Traitor Wolf; a Collaborator can still be converted into a real Wolf. Any infection that fails to convert - the Monster Hunter fighting it off, a haunt, or an invalid or dead target - returns your infection charge, so you may try again later.\n- An infected Mason loses access to #mason-lodge unless the admin enables Double-Agent Mode (the turned Mason keeps the lodge as a spy).\n- An infected Insurance Fraudster loses their neutral win.',
+    'The victim becomes a Wolf instead of dying; no heal or ward can stop the conversion, but an armed trap cancels it.\n- You can infect once per game. You cannot infect a Wolf, a wolf variant, or the Traitor Wolf; a Collaborator can still be converted into a real Wolf. Any infection that fails to convert - the Monster Hunter fighting it off, a haunt, or an invalid or dead target - returns your infection charge, so you may try again later.\n- An infected Mason turns into a Wolf but keeps access to #mason-lodge as a double-agent spy unless the admin turns on Revoke Mason on infect.\n- An infected Insurance Fraudster loses their neutral win.',
   ),
   'shadow-wolf': C(
     'Wolf Team',
@@ -145,7 +145,7 @@ export const ROLE_CARDS = {
     'Village Team',
     'Eliminate every living Wolf, including the Traitor Wolf.',
     'No night action. You share #mason-lodge with the other Masons, created when two or more Masons are in the game.',
-    'Masons never start alone: they are dealt in pairs or groups of three.\n- You read as Not a Wolf.\n- An Alpha Wolf\'s infection cuts off your #mason-lodge access unless the admin allows protected Masons to keep it.',
+    'Masons never start alone: they are dealt in pairs or groups of three.\n- You read as Not a Wolf.\n- An Alpha Wolf\'s infection turns you into a Wolf, but you keep your #mason-lodge access as a double-agent spy unless the admin turns on Revoke Mason on infect.',
   ),
   'psychic': C(
     'Village Team',

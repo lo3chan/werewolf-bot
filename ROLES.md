@@ -157,7 +157,7 @@ Team **Wolf Team (§4.1)** · alignment `wolf` · wolf-team member: yes · den a
 
 **Command syntax:** Action panel: Infect - pick 1 living player from the menu; once per game, replaces that night's pack maul.
 
-**Edge notes:** The victim is converted to Wolf instead of dying; no heal or ward stops it — an armed trap cancels it and kills the Alpha. You cannot infect a Wolf or the Traitor Wolf, but a Collaborator can still be converted. Infecting a Mason revokes #mason-lodge unless Double-Agent Mode is on. An infected Insurance Fraudster loses its neutral win. **Any infection attempt that fails to convert** - the Monster Hunter fighting it off, a haunt block on the Alpha, an invalid or dead target, or other failures - **resets/refunds the charge**, so the Alpha may attempt infection again later; only a successful conversion spends it. The existing trap behavior remains: an armed trap cancels the infection and kills the Alpha.
+**Edge notes:** The victim is converted to Wolf instead of dying; no heal or ward stops it — an armed trap cancels it and kills the Alpha. You cannot infect a Wolf or the Traitor Wolf, but a Collaborator can still be converted. Infecting a Mason turns them into a Wolf; by default they keep #mason-lodge as a double agent (the admin can turn on Revoke Mason on infect to remove lodge access). An infected Insurance Fraudster loses its neutral win. **Any infection attempt that fails to convert** - the Monster Hunter fighting it off, a haunt block on the Alpha, an invalid or dead target, or other failures - **resets/refunds the charge**, so the Alpha may attempt infection again later; only a successful conversion spends it. The existing trap behavior remains: an armed trap cancels the infection and kills the Alpha.
 
 #### Silencer Wolf (`silencer-wolf`)
 Team **Wolf Team (§4.1)** · alignment `wolf` · wolf-team member: yes · den access: yes · detects as Wolf: yes · apprentice-eligible: no · kill power: no
@@ -307,7 +307,7 @@ Team **Village Team (§4.2)** · alignment `village` · wolf-team member: no · 
 
 **Command syntax:** Passive - no night action; #mason-lodge is created when two or more Masons are dealt.
 
-**Edge notes:** Never spawns solo: pre-start validation refuses a single Mason (pairs or trios only). Alpha infection revokes lodge access unless Double-Agent Mode is on. Reads Not a Wolf.
+**Edge notes:** Never spawns solo: pre-start validation refuses a single Mason (pairs or trios only). Alpha infection turns a Mason into a Wolf; by default they keep #mason-lodge as a double agent (the admin can turn on Revoke Mason on infect to remove lodge access). Reads Not a Wolf.
 
 **Registry note:** §3.2/§4.2: spawn in pairs/trios, never solo.
 

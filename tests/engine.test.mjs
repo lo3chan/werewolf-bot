@@ -297,14 +297,14 @@ describe('resolveNight 13-step order (§5.2)', () => {
     assert.equal(out.revived.length, 0);
     assert.ok(!aliveIds(st.players).includes('v'));
   });
-  it('infect mason revokes lodge unless double-agent; tanner strips neutral, arsonist does not', () => {
+  it('infect mason keeps lodge by default; revoke is opt-in; tanner strips neutral, arsonist does not', () => {
     let st = { night: 1, players: [P('a', 'alpha-wolf'), P('m', 'mason')], flags: {} };
     let out = resolveNight(st, { infect: { alphaId: 'a', target: 'm' } });
-    assert.equal(out.conversions[0].lodgeRevoked, true);
+    assert.equal(out.conversions[0].lodgeRevoked, false, 'default keeps the infected Mason in the lodge');
 
-    st = { night: 1, players: [P('a', 'alpha-wolf'), P('m', 'mason')], flags: {}, config: { alphaDoubleAgent: true } };
+    st = { night: 1, players: [P('a', 'alpha-wolf'), P('m', 'mason')], flags: {}, config: { alphaDoubleAgent: false } };
     out = resolveNight(st, { infect: { alphaId: 'a', target: 'm' } });
-    assert.equal(out.conversions[0].lodgeRevoked, false);
+    assert.equal(out.conversions[0].lodgeRevoked, true, 'explicit revoke still works');
 
     st = { night: 1, players: [P('a', 'alpha-wolf'), P('t', 'tanner')], flags: {} };
     out = resolveNight(st, { infect: { alphaId: 'a', target: 't' } });
