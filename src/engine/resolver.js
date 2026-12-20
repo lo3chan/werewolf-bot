@@ -8,7 +8,7 @@
 //     config: { drunkAwakenNight=3, tannerMode='instant', doctorRepeatHeal=false,
 //               trapperCharges=1, alphaDoubleAgent=false, whiteWerewolfMode?... },
 //     flags: { cubBonusArmed?, dousedBy?, framed?, lastHeal?, trapperUsed?,
-//              witchUsed?, shamanUsed?, mentorReplaced?, cubBonusNext?... },
+//              witchUsed? (userId -> 'curse'|'ward'), witchWards? (witchId -> targetId), betrayUsed? (userId -> true), tannerRolls? (userId -> rolled night), shamanUsed?, mentorReplaced?, cubBonusNext?... },
 //   }
 //   actions = {
 //     mauls: [targetId],            // pack vote result (≤2 when cub bonus armed)
@@ -17,20 +17,28 @@
 //     frames: id | [ids],           // Wolf Shaman frames
 //     sniffs: {actor,target} | [...], inspects: {...}|[...],
 //     investigates: {actor,targets:[3]} | [...],
-//     heals: {actor,target} | [...], witch: {actor, mode:'save'|'kill', target?},
+//     heals: {actor,target} | [...], witch: {actor, mode:'ward'|'curse', target?} | [...],
 //     trapArmed: actorId,           // Trapper self-trap (§4.2)
 //     revives: {actor,target} | [...],
-//     betray: {actor,target} | [...],       // White Werewolf, optional, every third night (3, 6, 9...)
+//     betray: {actor,target} | [...],       // Traitor Wolf, once per game, any night from Night 2
 //     douseUpdates: [{actor,target}] | {...},
 //     forges: [{actor,target,text,mode?}],
 //     silences: id | [ids], eclipse?: ignored (day-only, §4.1 Shadow Wolf)
+//     predictions: {actor,target} | [...]  (Monster Hunter /predict, compared
+//                with the pack's ORIGINAL primary maul target)
+//     martyrs: actorId | {actor} | [...]  (Martyr sacrifice; no target)
+//   state.rng?: () => number in [0,1) — Hunter hound target pick (default Math.random)
+//   results.hunter: [{hunterId,predictedId,correct,streak,hound,killedId,reason}]
+//   results.maulFoughtOff: [{targetId}]  (pack maul on the Monster Hunter)
+//   results.infectionFailed: [{alphaId,targetId,reason}] (one per failed attempt)
+//   results.martyrSaved: [{martyrId,savedId}]
 //   }
 // Returns { deaths, conversions, promotions, revived, results, silenced,
 //           forgedApplied, win, audit } with an audit entry per step.
 
 import { checkWin } from './wincheck.js';
 import { apprenticeMentorOf } from './autobalance.js';
-import { detectsAsWolf, hasDenAccess, isBetrayNight, canAlphaInfectTarget } from './roles.js';
+import { detectsAsWolf, hasDenAccess, canAlphaInfectTarget, getRole } from './roles.js';
 
 // §8.2 "Drunk Pool Exhaustion": awaken into a random *unallocated*
 // Village/Neutral role; if every pool role is already in play -> Villager.
@@ -58,7 +66,7 @@ export function resolveNight(state, actions = {}) {
   const conversions = [];
   const promotions = [];
   const revived = [];
-  const results = { seer: {}, detective: {}, wolfSeer: {}, saved: [] };
+  const results = { seer: {}, detective: {}, wolfSeer: {}, saved: [], witch: [], hunter: [], maulFoughtOff: [], infectionFailed: [], martyrSaved: [] };
   const silenced = [];
   const forgedApplied = [];
   const markSaved = (target) => {
@@ -80,8 +88,20 @@ export function resolveNight(state, actions = {}) {
   F.dousedBy = F.dousedBy ?? {}; // { arsonistId: targetId } — persistent §4.3
   F.mentorReplaced = F.mentorReplaced ?? {}; // { mentorRole: true } — §8.2
   F.trapperUsed = F.trapperUsed ?? {};
-  F.witchUsed = F.witchUsed ?? {};
+  if (!F.witchUsed || typeof F.witchUsed !== 'object') F.witchUsed = {}; // userId -> 'curse'|'ward' (the one charge)
+  if (!F.witchWards || typeof F.witchWards !== 'object') F.witchWards = {}; // witchUserId -> targetId (free, moveable)
+  if (!F.betrayUsed || typeof F.betrayUsed !== 'object') F.betrayUsed = {}; // Traitor Wolf betrayals spent
+  if (!F.tannerRolls || typeof F.tannerRolls !== 'object') F.tannerRolls = {}; // Insurance Fraudster rolled nights
   F.shamanUsed = F.shamanUsed ?? {};
+  if (!F.hunterStreak || typeof F.hunterStreak !== 'object') F.hunterStreak = {}; // Monster Hunter id -> 1 (2 resolves immediately)
+  if (!F.martyrUsed || typeof F.martyrUsed !== 'object') F.martyrUsed = {}; // Martyr id -> true
+  const rngFn = typeof state.rng === 'function' ? state.rng : Math.random;
+  const clampRng = () => { const v = Number(rngFn()); return Number.isFinite(v) ? Math.min(0.999999, Math.max(0, v)) : 0; };
+  const predictions = asArray(actions.predictions).map((p) => (typeof p === 'string' ? { actor: null, target: p } : p)).filter(Boolean);
+  const martyrActors = asArray(actions.martyrs).map((m) => (typeof m === 'string' ? m : m?.actor)).filter(Boolean);
+  let martyrActiveId = null;
+  let originalMaulPrimary = null;
+  const infectionAttempted = !!actions.infect;
 
   const step = (n, event, detail) => audit.push({ step: n, event, detail });
 
@@ -93,6 +113,28 @@ export function resolveNight(state, actions = {}) {
   const markDead = (id, cause, st) => {
     const p = byId.get(id);
     if (!p || !p.alive) return false;
+    // Witch ward trigger: protections already ran before markDead, so reaching
+    // here means the victim would die - unless a ward spends its charge to
+    // save them. Curses ignore wards. Only current-role witches with an
+    // unspent charge trigger; the first eligible caster (insertion order)
+    // consumes theirs and the victim lives.
+    if (cause !== 'curse' && cause !== 'hunter') {
+      for (const [caster, warded] of Object.entries(F.witchWards)) {
+        if (String(warded) !== String(id)) continue;
+        const casterPlayer = byId.get(caster);
+        if (!casterPlayer || casterPlayer.role !== 'witch' || F.witchUsed[caster]) continue;
+        delete F.witchWards[caster];
+        F.witchUsed[caster] = 'ward';
+        markSaved(id);
+        results.witch.push({ actorId: caster, mode: 'ward', targetId: id, role: String(p.role).split(':')[0] });
+        step(st, 'witch-ward-trigger', `Witch ward from ${caster} saved ${id} (charge spent).`);
+        return false;
+      }
+    }
+    // The victim actually dies: clean any wards pointing at them.
+    for (const [caster, warded] of Object.entries(F.witchWards)) {
+      if (String(warded) === String(id)) delete F.witchWards[caster];
+    }
     p.alive = false;
     deaths.push({ id, role: p.role, cause, night });
     step(st, 'death', `${id} (${p.role}) died — cause: ${cause}.`);
@@ -165,7 +207,7 @@ export function resolveNight(state, actions = {}) {
     } else step(4, 'trap-armed', 'No trap armed.');
   }
 
-  // ---- Step 5: Protections — Doctor /heal + Witch /witch save (§5.2.5) ----
+  // ---- Step 5: Protections — Doctor /heal + Witch ward placement (§5.2.5) ----
   // Both block the pack maul and White betray on the target. Alpha infection
   // is a conversion, not a kill, so neither protection stops it.
   const protectedSet = new Set();
@@ -186,26 +228,20 @@ export function resolveNight(state, actions = {}) {
       F.lastHeal = { actor, target };
       step(5, 'heal', `Doctor ${actor} protects ${target}.`);
     }
-    const w = actions.witch;
-    if (w && (w.mode === 'save' || (!w.mode && w.save))) {
-      const { actor } = w;
-      const doc = byId.get(actor);
-      // Default save target: tonight's maul victim. Infection is not a kill.
-      const fallback = asArray(actions.mauls)[0];
-      const target = w.target ?? fallback;
-      if (!doc || !wasAlive(actor) || doc.role !== 'witch') step(5, 'witch-save-ignored', `${actor} is not a living Witch.`);
-      else if (blocked.has(actor)) step(5, 'witch-save-blocked', `Witch ${actor} haunted — save cancelled.`);
-      else if (F.witchUsed[actor]) step(5, 'witch-save-ignored', `Witch ${actor} already spent 1-time potion (${F.witchUsed[actor]}).`);
-      else if (!target || !wasAlive(target)) step(5, 'witch-save-ignored', `Witch save target ${target ?? 'none'} not alive.`);
-      else if (actions.infect && String(actions.infect.target) === String(target)) {
-        step(5, 'witch-save-ignored', `Witch save on ${target} ignored — infection is not a kill (potion kept).`);
-      } else {
-        protectedSet.add(target);
-        F.witchUsed[actor] = 'save';
-        step(5, 'witch-save', `Witch ${actor} saves ${target} (potion spent).`);
+    for (const w of asArray(actions.witch)) {
+      if (String(w?.mode ?? '').trim().toLowerCase() !== 'ward') continue;
+      const { actor, target } = w;
+      const wd = byId.get(actor);
+      if (!wd || !wasAlive(actor) || wd.role !== 'witch') step(5, 'witch-ward-ignored', `${actor} is not a living Witch.`);
+      else if (blocked.has(actor)) step(5, 'witch-ward-ignored', `Witch ${actor} haunted - ward ignored (any existing ward stays).`);
+      else if (F.witchUsed[actor]) step(5, 'witch-ward-ignored', `Witch ${actor} charge already spent (${F.witchUsed[actor]}).`);
+      else if (!target || !wasAlive(target)) step(5, 'witch-ward-ignored', `Witch ward target ${target ?? 'none'} not alive.`);
+      else {
+        F.witchWards[actor] = target; // FREE: the charge is spent only when the ward triggers.
+        step(5, 'witch-ward', `Witch ${actor} wards ${target} (free; re-submitting moves the ward).`);
       }
     }
-    if (asArray(actions.heals).length === 0 && !actions.witch) step(5, 'protect', 'No protections submitted.');
+    if (asArray(actions.heals).length === 0 && !asArray(actions.witch).some((x) => String(x?.mode ?? '').trim().toLowerCase() === 'ward')) step(5, 'protect', 'No protections submitted.');
   }
 
   // ---- Step 6: Wolf Pack Action — Infect OR Maul (§5.2.6) ----
@@ -213,29 +249,41 @@ export function resolveNight(state, actions = {}) {
     const infect = actions.infect;
     const cubBonus = !!F.cubBonusArmed;
     if (infect) {
+      // Martyr activation spends its charge even on an infection night; no redirect.
+      for (const mid of martyrActors) {
+        const mp = byId.get(mid);
+        if (!mp || !wasAlive(mid) || String(mp.role).split(':')[0] !== 'martyr') { step(6, 'martyr-ignored', `${mid} is not a living Martyr.`); continue; }
+        if (F.martyrUsed[mid]) { step(6, 'martyr-ignored', `Martyr ${mid} charge already spent.`); continue; }
+        F.martyrUsed[mid] = true;
+        step(6, blocked.has(mid) ? 'martyr-blocked' : 'martyr-infection', `Martyr ${mid} charge spent${blocked.has(mid) ? ' (haunted)' : ''} — infection night, no redirect.`);
+      }
       const alphaId = infect.alphaId ?? livingRole(state.players, 'alpha-wolf')?.id;
       const alpha = alphaId ? byId.get(alphaId) : null;
       const target = infect.target;
       step(6, 'infect-attempt', `Alpha ${alphaId} infects ${target} (replaces pack maul).`);
+      const infectFail = (reason, msg) => { results.infectionFailed.push({ alphaId: alphaId ?? null, targetId: target ?? null, reason }); step(6, 'infect-failed', msg); };
       if (!alpha || !wasAlive(alphaId) || alpha.role !== 'alpha-wolf') {
-        step(6, 'infect-failed', 'No living Alpha Wolf — infection fizzles, no maul fallback (pack committed).');
+        infectFail('no-alpha', 'No living Alpha Wolf — infection fizzles, no maul fallback (pack committed).');
       } else if (blocked.has(alphaId)) {
-        step(6, 'infect-failed', `Alpha ${alphaId} haunted — infection cancelled, no maul fallback.`);
+        infectFail('blocked', `Alpha ${alphaId} haunted — infection cancelled, no maul fallback.`);
       } else if (!wasAlive(target)) {
-        step(6, 'infect-failed', `Infect target ${target} not alive.`);
+        infectFail('dead-target', `Infect target ${target} not alive.`);
+      } else if (String(byId.get(target).role).split(':')[0] === 'monster-hunter') {
+        // Monster Hunter fights off infection: no conversion, no maul fallback.
+        infectFail('hunter-resisted', `Infect target ${target} fought off the infection — cannot be turned.`);
       } else if (!canAlphaInfectTarget(byId.get(target).role)) {
-        step(6, 'infect-failed', `Infect target ${target} already wolf-aligned — no effect.`);
+        infectFail('invalid-target', `Infect target ${target} already wolf-aligned — no effect.`);
       } else if (armed.has(target)) {
         // §5.2 st6: infecting an armed Trapper fails and Alpha dies.
         markDead(alphaId, 'trapper', 6);
-        step(6, 'infect-failed', `Target ${target} was trapped — infection fails, Alpha ${alphaId} dies.`);
+        infectFail('trapped', `Target ${target} was trapped — infection fails, Alpha ${alphaId} dies.`);
       } else {
         const from = byId.get(target).role;
         byId.get(target).role = 'wolf'; // §8.2: convert + strip old win/powers.
         conversions.push({
           id: target, from, to: 'wolf', kind: 'infect',
           lodgeRevoked: from === 'mason' && !config.alphaDoubleAgent, // §8.2 mason / double-agent
-          strippedNeutral: from === 'tanner', // §8.2 neutral strip (Tanner only)
+          strippedNeutral: from === 'tanner', // §8.2 neutral strip (Insurance Fraudster only)
         });
         step(6, 'infect', `${target} converted ${from} -> Wolf${from === 'mason' ? (config.alphaDoubleAgent ? ' (double-agent: keeps lodge)' : ' (mason lodge revoked)') : ''}${from === 'tanner' ? ' (neutral win stripped)' : ''}.`);
       }
@@ -246,9 +294,37 @@ export function resolveNight(state, actions = {}) {
         F.cubBonusArmed = false; // next-night-only: consumed whether used or not
         step(6, 'cub-bonus', 'Wolf Cub bonus consumed (2 maul targets this night only).');
       }
+      originalMaulPrimary = mauls[0] ?? null;
       if (mauls.length === 0) step(6, 'maul', 'No maul votes — quiet night (§8.3 AFK).');
-      for (const target of mauls) {
+      // Martyr redirect (start of maul branch, before protections/traps):
+      // a living, unblocked, unspent Martyr takes every pack maul target.
+      let effectiveMauls = mauls;
+      for (const mid of martyrActors) {
+        const mp = byId.get(mid);
+        if (!mp || !wasAlive(mid) || String(mp.role).split(':')[0] !== 'martyr') { step(6, 'martyr-ignored', `${mid} is not a living Martyr.`); continue; }
+        if (F.martyrUsed[mid]) { step(6, 'martyr-ignored', `Martyr ${mid} charge already spent.`); continue; }
+        F.martyrUsed[mid] = true; // spent even if haunted / quiet night
+        if (blocked.has(mid)) { step(6, 'martyr-blocked', `Martyr ${mid} haunted — sacrifice fails, charge spent.`); continue; }
+        martyrActiveId = mid;
+        step(6, 'martyr', `Martyr ${mid} takes the killing blow for tonight.`);
+        if (mauls.length) {
+          for (const orig of mauls) {
+            if (String(orig) !== String(mid)) {
+              markSaved(orig);
+              if (!results.martyrSaved.some((e) => String(e.martyrId) === String(mid) && String(e.savedId) === String(orig))) results.martyrSaved.push({ martyrId: mid, savedId: orig });
+            }
+          }
+          effectiveMauls = [...new Set(mauls.map(() => mid))];
+        }
+        break;
+      }
+      for (const target of effectiveMauls) {
         if (!wasAlive(target)) { step(6, 'maul-ignored', `Maul target ${target} not alive.`); continue; }
+        if (String(byId.get(target).role).split(':')[0] === 'monster-hunter') {
+          if (!results.maulFoughtOff.some((e) => String(e.targetId) === String(target))) results.maulFoughtOff.push({ targetId: target });
+          step(6, 'hunter-fought-off', `Maul on Monster Hunter ${target} fought off — no death.`);
+          continue;
+        }
         if (armed.has(target)) {
           // §5.2 st6: maul fails, 1 random living Wolf dies. Deterministic:
           // lowest sorted id among living den members (unit-testable).
@@ -260,7 +336,7 @@ export function resolveNight(state, actions = {}) {
         }
         if (protectedSet.has(target)) {
           markSaved(target);
-          step(6, 'maul-blocked', `Maul on ${target} blocked by Doctor/Witch.`);
+          step(6, 'maul-blocked', `Maul on ${target} blocked by Doctor.`);
           continue;
         }
         if (markDead(target, 'maul', 6)) {
@@ -283,46 +359,61 @@ export function resolveNight(state, actions = {}) {
     }
   }
 
-  // ---- Step 7: Solo & Lethal — White /betray + Witch /witch kill (§5.2.7) ----
+  // ---- Step 7: Solo & Lethal — Traitor Wolf betray + Witch curse (§5.2.7) ----
   {
     for (const b of asArray(actions.betray)) {
       const { actor, target } = b;
       const w = byId.get(actor);
-      if (!w || !wasAlive(actor) || w.role !== 'white-werewolf') { step(7, 'betray-ignored', `${actor} is not a living White Werewolf.`); continue; }
-      if (blocked.has(actor)) { step(7, 'betray-blocked', `White ${actor} haunted — betray cancelled.`); continue; }
-      if (!isBetrayNight(night)) { step(7, 'betray-ignored', `Betray only on every third night (§4.3: Nights 3, 6, 9...); Night ${night} rejected.`); continue; }
+      if (!w || !wasAlive(actor) || String(w.role).split(':')[0] !== 'white-werewolf') { step(7, 'betray-ignored', `${actor} is not a living Traitor Wolf.`); continue; }
+      if (blocked.has(actor)) { step(7, 'betray-blocked', `Traitor ${actor} haunted — betray cancelled.`); continue; }
+      if (night < 2) { step(7, 'betray-ignored', `Traitor Wolf betrayal can only strike from Night 2 onward (Night ${night} rejected).`); continue; }
+      if (F.betrayUsed[actor]) { step(7, 'betray-ignored', `Traitor ${actor} already spent their one betrayal.`); continue; }
       const t = byId.get(target);
       if (!t || !wasAlive(target)) { step(7, 'betray-ignored', `Betray target ${target} not alive.`); continue; }
-      if (!hasDenAccess(t.role) || t.role === 'white-werewolf') { step(7, 'betray-ignored', `Betray target ${target} is not a fellow pack Wolf.`); continue; }
-      // §5.2 st7: betray blocked by Doctor or Witch save.
+      if (!hasDenAccess(t.role) || String(t.role).split(':')[0] === 'white-werewolf') { step(7, 'betray-ignored', `Betray target ${target} is not a fellow pack Wolf.`); continue; }
+      // A valid betray attempt spends the once-per-game charge even if protected.
+      F.betrayUsed[actor] = true;
       if (protectedSet.has(target)) {
         markSaved(target);
-        step(7, 'betray-blocked', `Betray on ${target} blocked by Doctor/Witch.`);
+        step(7, 'betray-blocked', `Betray on ${target} blocked by Doctor.`);
         continue;
       }
+      // markDead applies any Witch ward (spending the Witch charge, saving the
+      // target) - the betrayal charge above is spent either way.
       markDead(target, 'betray', 7);
     }
-    const w = actions.witch;
-    if (w && w.mode === 'kill') {
+    for (const w of asArray(actions.witch)) {
+      if (String(w?.mode ?? '').trim().toLowerCase() !== 'curse') continue;
       const { actor, target } = w;
       const wt = byId.get(actor);
-      if (!wt || !wasAlive(actor) || wt.role !== 'witch') step(7, 'witch-kill-ignored', `${actor} is not a living Witch.`);
-      else if (blocked.has(actor)) step(7, 'witch-kill-blocked', `Witch ${actor} haunted — kill cancelled.`);
-      else if (F.witchUsed[actor]) step(7, 'witch-kill-ignored', `Witch ${actor} already spent 1-time potion (${F.witchUsed[actor]}).`);
-      else if (!wasAlive(target)) step(7, 'witch-kill-ignored', `Witch kill target ${target} not alive.`);
+      if (!wt || !wasAlive(actor) || wt.role !== 'witch') step(7, 'witch-curse-ignored', `${actor} is not a living Witch.`);
+      else if (blocked.has(actor)) step(7, 'witch-curse-ignored', `Witch ${actor} haunted - curse cancelled.`);
+      else if (F.witchUsed[actor]) step(7, 'witch-curse-ignored', `Witch ${actor} charge already spent (${F.witchUsed[actor]}).`);
+      else if (!target || !wasAlive(target)) step(7, 'witch-curse-ignored', `Witch curse target ${target} not alive at night start.`);
       else {
-        F.witchUsed[actor] = 'kill';
-        // §5.2 st7: bypasses Trapper; blocked by Doctor.
-        if (armed.has(target)) step(7, 'witch-kill', `Witch kill bypasses ${target}'s trap.`);
-        if (protectedSet.has(target)) {
-          markSaved(target);
-          step(7, 'witch-kill-blocked', `Witch kill on ${target} blocked by Doctor.`);
+        // Unblockable magic kill: bypasses Doctor heals, wards and traps.
+        F.witchUsed[actor] = 'curse';
+        delete F.witchWards[actor]; // casting a curse drops the caster's own ward
+        for (const [caster, warded] of Object.entries(F.witchWards)) {
+          if (String(warded) === String(target)) delete F.witchWards[caster];
         }
-        else markDead(target, 'witch-kill', 7);
+        const earlier = deaths.find((d) => String(d.id) === String(target));
+        if (earlier) {
+          earlier.cause = 'curse';
+        } else {
+          const tp = byId.get(target);
+          if (tp && tp.alive) {
+            tp.alive = false;
+            deaths.push({ id: target, role: tp.role, cause: 'curse', night });
+          }
+        }
+        const victimRole = String(byId.get(target)?.role ?? earlier?.role ?? 'villager').split(':')[0];
+        results.witch.push({ actorId: actor, mode: 'curse', targetId: target, role: victimRole });
+        step(7, 'witch-curse', `Witch ${actor} curses ${target} (unblockable; charge spent).`);
       }
     }
-    if (asArray(actions.betray).length === 0 && !(actions.witch && actions.witch.mode === 'kill')) {
-      step(7, 'lethal', 'No betray / witch-kill submitted.');
+    if (asArray(actions.betray).length === 0 && !asArray(actions.witch).some((x) => String(x?.mode ?? '').trim().toLowerCase() === 'curse')) {
+      step(7, 'lethal', 'No betray / witch-curse submitted.');
     }
   }
 
@@ -331,14 +422,19 @@ export function resolveNight(state, actions = {}) {
     const verdict = (targetId) => {
       const t = byId.get(targetId);
       if (!t) return 'Unknown';
-      return (detectsAsWolf(t.role) || framed.has(targetId)) ? 'Wolf' : 'Not Wolf';
+      if (framed.has(targetId)) return 'Wolf'; // framing always forces Wolf
+      if (String(t.role).split(':')[0] === 'white-werewolf') {
+        // Traitor Wolf reads Wolf until the betrayal, then Not Wolf.
+        return F.betrayUsed?.[targetId] ? 'Not Wolf' : 'Wolf';
+      }
+      return detectsAsWolf(t.role) ? 'Wolf' : 'Not Wolf';
     };
     for (const s of asArray(actions.sniffs)) {
       const me = byId.get(s.actor);
       if (!me || !wasAlive(s.actor) || me.role !== 'wolf-seer') { step(8, 'sniff-ignored', `${s.actor} is not a living Wolf Seer.`); continue; }
       if (blocked.has(s.actor)) { step(8, 'sniff-blocked', `Wolf Seer ${s.actor} haunted — no result.`); continue; }
       if (!wasAlive(s.target)) { step(8, 'sniff-ignored', `Sniff target ${s.target} not alive.`); continue; }
-      results.wolfSeer[s.target] = byId.get(s.target)?.role ?? 'Unknown'; // exact role, framing irrelevant
+      { const tRole = byId.get(s.target)?.role ?? 'Unknown'; results.wolfSeer[s.target] = String(tRole).split(':')[0] === 'monster-hunter' ? (getRole('monster-hunter')?.name ?? 'Monster Hunter') : tRole; } // exact role, framing irrelevant
       step(8, 'sniff', `Wolf Seer ${s.actor} sniffed ${s.target}: ${results.wolfSeer[s.target]}.`);
     }
     for (const s of asArray(actions.inspects)) {
@@ -401,6 +497,50 @@ export function resolveNight(state, actions = {}) {
       }
     }
     if (queue.length === 0 && deaths.every((d) => d.role !== 'arsonist')) step(9, 'retaliate', 'No Arsonist deaths — no retaliation.');
+  }
+
+
+  // ---- Step 9b: The Hunt — Monster Hunter hounds (§5.2 step 9b) ----
+  // After Arsonist retaliation, before Revives/win. Compares each living-at-
+  // start Hunter's prediction with the pack's ORIGINAL primary maul target.
+  {
+    const hunters = state.players.filter((p) => wasAlive(p.id) && String(p.role).split(':')[0] === 'monster-hunter');
+    for (const hp of hunters) {
+      const hid = hp.id;
+      const pred = predictions.find((p) => p && String(p.actor ?? '') === String(hid))
+        ?? (predictions.length === 1 && predictions[0]?.actor == null && hunters.length === 1 ? predictions[0] : null);
+      const predictedId = pred?.target ?? null;
+      const reset = (reason, why) => {
+        delete F.hunterStreak[hid];
+        results.hunter.push({ hunterId: hid, predictedId, correct: false, streak: 0, hound: false, killedId: null, reason });
+        step(9, 'hunter-reset', `Hunter ${hid}: ${why} — streak reset.`);
+      };
+      if (!hp.alive) { reset('dead', 'Hunter dead before the Hunt'); continue; }
+      if (blocked.has(hid)) { reset('blocked', 'Hunter haunted'); continue; }
+      if (infectionAttempted) { reset('infection', 'infection night'); continue; }
+      if (!pred) { reset('skip', 'no prediction'); continue; }
+      const correct = originalMaulPrimary != null && String(predictedId) === String(originalMaulPrimary);
+      if (!correct) { reset('wrong', originalMaulPrimary == null ? 'no valid maul target' : 'wrong prediction'); continue; }
+      const streak = (Number(F.hunterStreak[hid]) || 0) + 1;
+      if (streak >= 2) {
+        F.hunterStreak[hid] = 0;
+        const candidates = state.players.filter((p) => p.alive && hasDenAccess(p.role)).map((p) => p.id).sort((x, y) => String(x).localeCompare(String(y)));
+        let killedId = null;
+        if (candidates.length) {
+          killedId = candidates[Math.floor(clampRng() * candidates.length)] ?? candidates[0];
+          const beforeLen = deaths.length;
+          markDead(killedId, 'hunter', 9);
+          if (deaths.length === beforeLen) killedId = null; // ward-exempt path should not happen; keep honest
+        }
+        results.hunter.push({ hunterId: hid, predictedId, correct: true, streak: 2, hound: true, killedId, reason: 'hound' });
+        step(9, 'hunter-hounds', `Hunter ${hid} correct twice — hounds kill ${killedId ?? 'no wolf (none living)'}.`);
+      } else {
+        F.hunterStreak[hid] = 1;
+        results.hunter.push({ hunterId: hid, predictedId, correct: true, streak: 1, hound: false, killedId: null, reason: 'trail' });
+        step(9, 'hunter-trail', `Hunter ${hid} correct — trail (1/2).`);
+      }
+    }
+    if (hunters.length === 0) step(9, 'hunter', 'No Monster Hunter — no Hunt step.');
   }
 
   // ---- Step 10: Resurrections — Shaman /revive (§5.2.10) ----
@@ -484,7 +624,7 @@ export function resolveNight(state, actions = {}) {
 
   // ---- Step 13: Win Condition Check (§5.2.13 -> §8.1) ----
   const effectiveDeaths = deaths.filter((d) => !isAlive(d.id));
-  const win = checkWin(state.players, { night, tannerMode: config.tannerMode, deaths: effectiveDeaths });
+  const win = checkWin(state.players, { night, tannerMode: config.tannerMode, deaths: effectiveDeaths, tannerRolls: F.tannerRolls ?? state.flags?.tannerRolls ?? {} });
   step(13, 'wincheck', win.over ? `GAME OVER — ${win.winner}: ${win.reason}` : 'No winner yet.');
 
   return { deaths, conversions, promotions, revived, results, silenced, forgedApplied, win, audit };

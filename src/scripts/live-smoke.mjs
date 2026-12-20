@@ -169,15 +169,16 @@ async function main() {
   // asserts the allowlist instead of a number.
   const ADMIN_COMMANDS = ['game', 'config', 'phase', 'close'];
   const PLAYER_COMMANDS = guildCmds.filter((c) => !ADMIN_COMMANDS.includes(c.name));
-  const SURFACE_COMMANDS = ['game', 'phase', 'close', 'config', 'act', 'rumor', 'lastwords', 'help', 'myrole'];
+  const SURFACE_COMMANDS = ['game', 'phase', 'close', 'config', 'act', 'rumor', 'lastwords', 'help', 'myrole', 'taunt', 'predict'];
   const ABILITY_NAMES = ['maul', 'frame', 'sniff', 'haunt', 'infect', 'silence', 'forge', 'eclipse', 'betray',
-    'inspect', 'investigate', 'heal', 'witch', 'trap', 'revive', 'assassinate', 'douse'];
-  check('registered surface is the 9 collapsed commands',
+    'inspect', 'investigate', 'heal', 'witch', 'trap', 'revive', 'assassinate', 'douse', 'predict', 'martyr'];
+  check('registered surface is the 11 collapsed commands',
     guildCmds.length === SURFACE_COMMANDS.length && SURFACE_COMMANDS.every((n) => guildCmds.some((c) => c.name === n)),
     `${guildCmds.length} registered: ${guildCmds.map((c) => c.name).sort().join(', ')}`);
-  check('/act is registered and no ability is its own slash command',
-    guildCmds.some((c) => c.name === 'act') && !guildCmds.some((c) => ABILITY_NAMES.includes(c.name)),
-    'abilities are reached only through /act ability:<name>');
+  check('/act is registered and only /predict is also an ability command',
+    guildCmds.some((c) => c.name === 'act') && guildCmds.some((c) => c.name === 'predict') &&
+      !guildCmds.some((c) => ABILITY_NAMES.includes(c.name) && c.name !== 'predict'),
+    'abilities are reached through /act ability:<name>, with /predict as the approved exception');
   const adminGated = guildCmds.filter((c) => c.default_member_permissions && (Number(c.default_member_permissions) & (1 << 5)));
   check('admin commands require Manage Server',
     ADMIN_COMMANDS.every((n) => adminGated.some((c) => c.name === n)) && adminGated.every((c) => ADMIN_COMMANDS.includes(c.name)),

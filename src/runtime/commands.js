@@ -1,4 +1,4 @@
-// src/runtime/commands.js — the 9 slash-command surface (Spec §1.3, §2.1,
+// src/runtime/commands.js — the 11 slash-command surface (Spec §1.3, §2.1,
 // §4.1–4.3, §6, §7.1) as real discord.js builders.
 //
 // The 17 per-role abilities are no longer separate slash commands: Discord
@@ -57,8 +57,8 @@ export function buildCommands() {
     .addUserOption((o) => o.setName('target2').setDescription('Second target (Wolf Cub maul, Detective)').setRequired(false))
     .addUserOption((o) => o.setName('target3').setDescription('Third target (Detective)').setRequired(false))
     .addStringOption((o) => o.setName('player').setDescription('Or type a player name / @mention').setRequired(false))
-    .addStringOption((o) => o.setName('mode').setDescription('Witch: save or kill').setRequired(false)
-      .addChoices({ name: 'save', value: 'save' }, { name: 'kill', value: 'kill' }))
+    .addStringOption((o) => o.setName('mode').setDescription('Witch: ward or curse').setRequired(false)
+      .addChoices({ name: 'ward', value: 'ward' }, { name: 'curse', value: 'curse' }))
     .addStringOption((o) => o.setName('text').setDescription('Forged role name (Forger)').setRequired(false));
 
   const commands = [
@@ -66,6 +66,10 @@ export function buildCommands() {
     phase,
     close,
     act,
+    new SlashCommandBuilder().setName('taunt').setDescription('Monster Hunter: send a taunt to the wolf den').setDMPermission(false)
+      .addStringOption((o) => o.setName('text').setDescription('Your taunt').setRequired(true).setMaxLength(2000)),
+    new SlashCommandBuilder().setName('predict').setDescription('Monster Hunter: predict who the pack will maul tonight').setDMPermission(true)
+      .addUserOption((o) => o.setName('target').setDescription('Who the pack will maul').setRequired(true)),
     new SlashCommandBuilder().setName('rumor').setDescription('Spread an anonymous rumor in the village').setDMPermission(true)
       .addStringOption((o) => o.setName('text').setDescription('What the village hears').setRequired(true).setMaxLength(500)),
     new SlashCommandBuilder().setName('lastwords').setDescription('Living players: record your parting message for when you die').setDMPermission(true)

@@ -126,7 +126,7 @@ export function buildWitchPingPayload(victimId, lockAtMs, morningFireAtMs) {
     resolvesAtUTC: new Date(morningFireAtMs).toISOString(),
     message:
       `The wolves have settled on <@${victimId}>. ` +
-      `You have until morning (${rel(lockAtMs)}; ${shortTime(lockAtMs)}) to use /witch save or /witch kill. ` +
+      `You have until morning (${rel(lockAtMs)}; ${shortTime(lockAtMs)}) to use /act ability:witch mode:ward (free to place or move) or mode:curse (spends your one charge). ` +
       `Dawn resolves ${rel(morningFireAtMs)}.`,
   };
 }

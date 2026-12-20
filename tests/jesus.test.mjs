@@ -85,6 +85,9 @@ describe('jesus role: resurrection timing and persistence', () => {
     const dawn1 = await manager.resolveDawn(GUILD);
     assert.equal(dawn1.ok, true, dawn1.content);
     assert.equal(player(store, jesus).alive, false, 'Jesus dies normally first');
+    assert.equal(player(store, jesus).role, 'jesus', 'true role stays Jesus after death');
+    const jesusReveals = io.calls.sends.map((s) => s.payload?.content ?? '').filter((c) => /Villager|Jesus/.test(c));
+    assert.ok(jesusReveals.some((c) => /Villager/.test(c)), 'public death reveal shows Jesus as Villager');
     assert.equal(store.getGame(`guild:${GUILD}`).settings.flags.jesusPending[jesus], 4, 'due at the dawn after night 4');
     assert.equal(store.getGame(`guild:${GUILD}`).settings.flags.jesusResurrected?.[jesus], undefined);
     assert.ok(io.calls.grants.some((g) => g.userId === jesus && g.name === 'graveyard'), 'dead Jesus gets graveyard');

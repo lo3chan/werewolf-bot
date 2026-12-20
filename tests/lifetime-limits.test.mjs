@@ -166,26 +166,40 @@ describe('lifetime limits: one-per-game / charged abilities', () => {
     assert.match(second.content, /has no uses left this game \(1 per game\)/);
   });
 
-  it('/witch spends ONE potion per game (save or kill) and refuses the second', async () => {
+  it('/witch: ward placement/movement is free across nights; curse spends the single charge', async () => {
     const h = await startGame(['witch', 'wolf', 'seer', 'villager', 'villager', 'villager']);
     const witch = userWithRole(h.store, 'witch');
     const v = others(h, witch);
 
+    // Old save/kill modes are rejected outright.
     setNight(h, 1);
-    const save = await submit(h, witch, 'witch', [v[0]], { mode: 'save' });
-    assert.equal(save.ok, true, save.content);
-    const repeat = await submit(h, witch, 'witch', [v[1]], { mode: 'kill' });
-    assert.equal(repeat.ok, true, 'same-night mode change replaces the pending choice');
-    assert.match(repeat.content, /_\(replaced your earlier choice\)_/);
-    assert.equal(h.store.getGame(KEY).settings.flags.counts[`witch:${witch}`], 1);
+    assert.equal((await submit(h, witch, 'witch', [v[0]], { mode: 'save' })).ok, false, 'mode save is no longer accepted');
+    assert.equal((await submit(h, witch, 'witch', [v[0]], { mode: 'kill' })).ok, false, 'mode kill is no longer accepted');
 
+    // Ward placement is free and repeatable: same-night move replaces, and
+    // moving on a later night is still free while the charge is unspent.
+    const ward1 = await submit(h, witch, 'witch', [v[0]], { mode: 'ward' });
+    assert.equal(ward1.ok, true, ward1.content);
+    const move = await submit(h, witch, 'witch', [v[1]], { mode: 'ward' });
+    assert.equal(move.ok, true, 'same-night ward move replaces the pending choice');
+    assert.match(move.content, /_\(replaced your earlier choice\)_/);
     setNight(h, 2);
-    const second = await submit(h, witch, 'witch', [v[2]], { mode: 'kill' });
-    assert.equal(second.ok, false);
-    assert.match(second.content, /has no uses left this game \(1 per game\)/);
+    const move2 = await submit(h, witch, 'witch', [v[2]], { mode: 'ward' });
+    assert.equal(move2.ok, true, 'later-night ward move is still free while the charge is unspent');
+
+    // Curse spends the charge; any later curse/ward is refused with the
+    // exact single-charge wording.
+    const curse = await submit(h, witch, 'witch', [v[0]], { mode: 'curse' });
+    assert.equal(curse.ok, true, curse.content);
+    // Simulate dawn resolution: the pending curse spends the one charge.
+    h.manager._patchFlags(GUILD, { witchUsed: { [witch]: 'curse' } });
+    setNight(h, 3);
+    const after = await submit(h, witch, 'witch', [v[1]], { mode: 'ward' });
+    assert.equal(after.ok, false);
+    assert.match(after.content, /Your single Witch charge is already spent\./);
   });
 
-  it('resolver-side witch accounting: second potion is ignored with a named limit', () => {
+  it('resolver-side witch accounting: triggered ward spends the charge once', () => {
     const state = {
       night: 1,
       players: [
@@ -195,16 +209,16 @@ describe('lifetime limits: one-per-game / charged abilities', () => {
       flags: {},
       config: {},
     };
-    const out1 = resolveNight(state, { mauls: ['v'], witch: { actor: 'w', mode: 'save', target: 'v' } });
-    assert.equal(state.flags.witchUsed.w, 'save');
-    assert.ok(out1.audit.some((a) => a.event === 'witch-save' && /potion spent/.test(a.detail)));
+    const out1 = resolveNight(state, { mauls: ['v'], witch: { actor: 'w', mode: 'ward', target: 'v' } });
+    assert.equal(state.flags.witchUsed.w, 'ward');
+    assert.ok(!out1.deaths.some((d) => d.id === 'v'), 'ward saves from the night kill');
+    assert.equal(state.flags.witchWards.w, undefined, 'triggered ward is removed');
 
     state.night = 2;
-    const out2 = resolveNight(state, { mauls: ['v'], witch: { actor: 'w', mode: 'save', target: 'v' } });
-    const ignored = out2.audit.find((a) => a.event === 'witch-save-ignored');
-    assert.ok(ignored, 'resolver must log the ignored second potion');
-    assert.match(ignored.detail, /already spent 1-time potion/);
-    assert.equal(state.flags.witchUsed.w, 'save', 'mode does not change after the potion is gone');
+    const out2 = resolveNight(state, { mauls: ['v'], witch: { actor: 'w', mode: 'curse', target: 'v' } });
+    assert.ok(!out2.deaths.some((d) => d.id === 'v' && d.cause === 'curse'), 'second curse is ignored by the resolver');
+    assert.ok(out2.deaths.some((d) => d.id === 'v' && d.cause === 'maul'), 'the pack maul still resolves normally');
+    assert.equal(state.flags.witchUsed.w, 'ward', 'mode does not change after the charge is spent');
   });
 
   it('/trap is 1 per game by default and follows trapperCharges', async () => {
@@ -378,39 +392,45 @@ describe('lifetime limits: cooldowns', () => {
 });
 
 describe('lifetime limits: per-night rules', () => {
-  it('/betray is every-third-night only (optional) and has no per-game cap', async () => {
-    const h = await startGame(['white-werewolf', 'wolf', 'seer', 'villager', 'villager', 'villager']);
+  it('/betray: refused Night 1, accepted any night from Night 2, once per game total', async () => {
+    const h = await startGame(['white-werewolf', 'wolf', 'wolf', 'seer', 'villager', 'villager']);
     const white = userWithRole(h.store, 'white-werewolf');
-    const targets = others(h, white);
+    // Fellow living wolves to betray; pick the two pack wolves.
+    const wolves = others(h, white).filter((id) => h.store.getGame(KEY).settings.flags.roles?.[id] === 'wolf'
+      || ['wolf'].includes((h.store.getPlayers(KEY).find((p) => p.userId === id) || {}).role))
+      .concat(h.store.getPlayers(KEY).filter((p) => p.role === 'wolf' && p.userId !== white).map((p) => p.userId));
+    const pack = [...new Set(wolves)].slice(0, 2);
+    assert.ok(pack.length >= 2, 'need two living fellow wolves for the once-per-game check');
+    const other = others(h, white).find((id) => !pack.includes(id));
 
     setNight(h, 1);
-    const n1 = await submit(h, white, 'betray', [targets[0]]);
-    assert.equal(n1.ok, false);
-    assert.match(n1.content, /The betraying strike only works on the third night \(Nights 3, 6, 9\.\.\.\)\. Tonight is night 1\. The next betray night is Night 3\./);
+    const n1 = await submit(h, white, 'betray', [pack[0]]);
+    assert.equal(n1.ok, false, 'Night 1 betray is refused');
+    assert.match(n1.content, /from Night 2 onward/i);
 
+    // Non-wolf target refused even from Night 2 (charge not spent by a refusal).
     setNight(h, 2);
-    const n2 = await submit(h, white, 'betray', [targets[0]]);
-    assert.equal(n2.ok, false, 'night 2 is still refused');
-    assert.match(n2.content, /The next betray night is Night 3\./);
+    const badTarget = await submit(h, white, 'betray', [other]);
+    assert.equal(badTarget.ok, false, 'betray target must be a living fellow wolf');
 
-    setNight(h, 3);
-    const n3 = await submit(h, white, 'betray', [targets[0]]);
-    assert.equal(n3.ok, true, n3.content);
-    const repeat = await submit(h, white, 'betray', [targets[1]]);
+    const n2 = await submit(h, white, 'betray', [pack[0]]);
+    assert.equal(n2.ok, true, n2.content);
+
+    // Same-night repeat still replaces (per-night choice), but a second
+    // night's betray is refused: once per game total.
+    const repeat = await submit(h, white, 'betray', [pack[1]]);
     assert.equal(repeat.ok, true, 'same-night repeat replaces the target');
     assert.match(repeat.content, /_\(replaced your earlier choice\)_/);
-    assert.equal(h.store.getGame(KEY).settings.flags.counts[`betray:${white}`], 1, 'per-night action, one pending choice');
+
+    // Simulate dawn resolution: the pending betrayal spends the once-per-game flag.
+    h.manager._patchFlags(GUILD, { betrayUsed: { [white]: true } });
+    setNight(h, 3);
+    const second = await submit(h, white, 'betray', [pack[1]]);
+    assert.equal(second.ok, false, 'second betray night is refused');
+    assert.match(second.content, /once per game/i);
 
     setNight(h, 4);
-    assert.equal((await submit(h, white, 'betray', [targets[0]])).ok, false, 'night 4 refused');
-    assert.match((await submit(h, white, 'betray', [targets[0]])).content, /The next betray night is Night 6\./);
-    setNight(h, 5);
-    assert.equal((await submit(h, white, 'betray', [targets[0]])).ok, false, 'night 5 refused');
-
-    setNight(h, 6);
-    const later = await submit(h, white, 'betray', [targets[2]]);
-    assert.equal(later.ok, true, 'betray has no lifetime cap - the next betray night (6) is allowed');
-    assert.match(later.content, /betray night/i);
+    assert.equal((await submit(h, white, 'betray', [pack[1]])).ok, false, 'Night 4 (and every later night) stays refused');
   });
 
   it('white can keep mauling on a betray night (betray is never forced)', async () => {
@@ -418,10 +438,10 @@ describe('lifetime limits: per-night rules', () => {
     const white = userWithRole(h.store, 'white-werewolf');
     const targets = others(h, white);
 
-    setNight(h, 3);
+    setNight(h, 2);
     const maul = await submit(h, white, 'maul', [targets[0]]);
     assert.equal(maul.ok, true, maul.content);
-    const pending = h.store.getPendingActions(KEY, 3);
+    const pending = h.store.getPendingActions(KEY, 2);
     assert.ok(pending.some((a) => a.type === 'maul' && a.actorId === white), 'maul recorded');
     assert.ok(!pending.some((a) => a.type === 'betray'), 'no betray submitted, none required');
   });

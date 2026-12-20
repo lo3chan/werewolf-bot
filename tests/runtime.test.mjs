@@ -134,9 +134,9 @@ describe('runtime: boot safety (io is buffered, not thrown, before the client is
 });
 
 describe('runtime: command surface', () => {
-  it('buildCommands() matches the 9 command names exactly', () => {
+  it('buildCommands() matches the 11 command names exactly', () => {
     const built = buildCommands().map((c) => (typeof c.toJSON === 'function' ? c.toJSON().name : c.name));
-    assert.equal(built.length, 9);
+    assert.equal(built.length, 11);
     assert.ok(built.includes('act'), '/act is the single ability entry point');
     assert.deepEqual([...built].sort(), [...COMMAND_NAMES].sort());
     for (const b of buildCommands()) {
@@ -649,7 +649,7 @@ describe('runtime: command access control', () => {
     for (const admin of ['game', 'config']) {
       assert.ok(byName.get(admin).default_member_permissions, `/${admin} must require Manage Server`);
     }
-    for (const player of ['act', 'myrole', 'rumor', 'lastwords']) {
+    for (const player of ['act', 'myrole', 'rumor', 'lastwords', 'taunt', 'predict']) {
       assert.equal(byName.get(player).default_member_permissions, undefined,
         `/${player} is role-scoped in-guild, not permission-bit scoped`);
     }
@@ -659,10 +659,11 @@ describe('runtime: command access control', () => {
   it('the player-role overwrite set covers the /act entry point and the social commands', async () => {
     const { playerCommandNames, adminCommandNames } = await import('../src/runtime/access.js');
     const players = new Set(playerCommandNames());
-    for (const n of ['act', 'myrole', 'lastwords', 'rumor']) {
+    for (const n of ['act', 'myrole', 'lastwords', 'rumor', 'taunt', 'predict']) {
       assert.ok(players.has(n), `${n} must be player-scoped`);
     }
-    // No per-ability command is left in the surface or the overwrite set.
+    // No per-ability command is left in the surface or the overwrite set,
+    // except /predict: the one approved ability that is also a command.
     for (const n of ['maul', 'inspect', 'heal', 'witch', 'eclipse', 'assassinate']) {
       assert.ok(!players.has(n), `${n} must not be a slash command any more`);
     }
@@ -779,7 +780,7 @@ describe('spec conformance: night outcomes reach Discord', () => {
       'the converted player is told privately');
   });
 
-  it('witch save cannot stop an infection and keeps the potion; witch is not pinged', async () => {
+  it('witch ward cannot stop an infection and does not spend the charge; witch is not pinged', async () => {
     const h = harness();
     await lobbyWith(h.manager, ['u1', 'u2', 'u3', 'u4', 'u5', 'u6', 'u7', 'u8']);
     await h.manager.start({
@@ -793,7 +794,7 @@ describe('spec conformance: night outcomes reach Discord', () => {
     const victim = userWithRole(h.store, 'seer');
     const decoy = userWithRole(h.store, 'doctor');
 
-    const save = await h.manager.submit({ guildId: GUILD, actorId: witch, ability: 'witch', mode: 'save', targets: [victim] });
+    const save = await h.manager.submit({ guildId: GUILD, actorId: witch, ability: 'witch', mode: 'ward', targets: [victim] });
     assert.equal(save.ok, true, save.content);
     const maul = await h.manager.submit({ guildId: GUILD, actorId: wolf, ability: 'maul', targets: [decoy] });
     assert.equal(maul.ok, true, maul.content);
@@ -805,8 +806,8 @@ describe('spec conformance: night outcomes reach Discord', () => {
       'witch is not pinged with an infection or replaced maul target');
     await h.manager.resolveDawn(GUILD);
 
-    assert.equal(roleOf(h.store, victim), 'wolf', 'infection still converts through the save');
-    assert.deepEqual(h.store.getGame(`guild:${GUILD}`).settings.flags.witchUsed, {}, 'ignored save does not consume the potion');
+    assert.equal(roleOf(h.store, victim), 'wolf', 'infection still converts through the ward');
+    assert.deepEqual(h.store.getGame(`guild:${GUILD}`).settings.flags.witchUsed ?? {}, {}, 'ward vs infection does not consume the charge');
   });
 
   it('withholds the witch ping while a living Alpha can still infect, and never pings on an infection night', async () => {
@@ -996,7 +997,7 @@ describe('regressions: four-way review round 2', () => {
     );
   });
 
-  it('§8.1 a Tanner hanged on night 3 wins on the spot', async () => {
+  it('§8.1 an Insurance Fraudster hanged on the rolled night wins on the spot', async () => {
     const h = harness();
     await lobbyWith(h.manager, ['u1', 'u2', 'u3', 'u4', 'u5', 'u6']);
     await h.manager.start({
@@ -1005,17 +1006,21 @@ describe('regressions: four-way review round 2', () => {
       overrides: { roles: ['wolf', 'tanner', 'seer', 'villager', 'villager', 'villager'] },
     });
     const tanner = userWithRole(h.store, 'tanner');
-    // A hanging only happens in the day phase; simulate night 3's morning.
+    // Pin the 1d4 roll to 3 so the day-after-Night-3 hanging is the winner.
+    const rolls = h.store.getGame(`guild:${GUILD}`).settings.flags.tannerRolls ?? {};
+    rolls[tanner] = 3;
+    h.store.updateSettings(`guild:${GUILD}`, { flags: { tannerRolls: rolls } });
+    // A hanging only happens in the day phase; simulate the Night 3 morning.
     h.store.markPhase(`guild:${GUILD}`, 'day');
     h.manager._patchRun(GUILD, { night: 3 });
     const voters = h.store.getPlayers(`guild:${GUILD}`).filter((p) => p.alive && p.userId !== tanner).map((p) => p.userId);
     for (const v of voters) await h.manager.vote({ guildId: GUILD, voterId: v, targetId: tanner });
     const res = await h.manager.resolveDay(GUILD);
     assert.equal(res.ok, true, res.content);
-    assert.equal(res.content, 'Game over: tanner.', 'the win reason must be the Tanner');
+    assert.equal(res.content, 'Game over: tanner.', 'the win token stays tanner');
     assert.ok(
-      h.io.calls.sends.some((s) => /The Tanner wins/.test(s.payload.content ?? '')),
-      'the Tanner banner must be posted',
+      h.io.calls.sends.some((s) => /The Insurance Fraudster wins/.test(s.payload.content ?? '')),
+      'the Insurance Fraudster banner must be posted',
     );
   });
 

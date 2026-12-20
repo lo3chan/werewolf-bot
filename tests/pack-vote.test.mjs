@@ -78,10 +78,10 @@ describe('pack vote in #wolf-den', () => {
     // copy of the public village night post.
     const denLore = h.io.calls.sends.find((s) => s.target === 'wolf-den' && /Wolf den — Night 1/.test(String(s.payload.content ?? '')));
     assert.ok(denLore, 'wolf-den lore post was sent');
-    assert.match(denLore.payload.content, /belongs to the pack/, 'wolf-perspective lore is distinct');
+    assert.match(denLore.payload.content, /finds the pack gathered in the dark/, 'third-person wolf-den lore is distinct');
     const villageNight = h.io.calls.sends.find((s) => s.target === 'village-square' && /Night 1/.test(String(s.payload.content ?? '')));
     assert.ok(villageNight, 'public night post was sent');
-    assert.doesNotMatch(villageNight.payload.content, /belongs to the pack/);
+    assert.doesNotMatch(villageNight.payload.content, /finds the pack gathered in the dark/);
     const edits = h.packEdits();
     assert.equal(edits.length, 1, 'the first vote edits the night-start pack message');
     const text = edits.at(-1).payload.content;
@@ -116,18 +116,42 @@ describe('pack vote in #wolf-den', () => {
     assert.ok(!/Waiting on/.test(finalText), 'nobody is silent any more');
   });
 
-  it('labels an infection and the cub-bonus double maul', async () => {
-    const h = await game(['alpha-wolf', 'wolf-cub', 'seer', 'doctor', 'villager']);
+  it('Alpha infect shows a dedicated infection line, stays visible, and stays out of the maul tally', async () => {
+    const h = await game(['alpha-wolf', 'wolf-cub', 'wolf', 'seer', 'doctor', 'villager']);
     const alpha = h.withRole('alpha-wolf');
     const cub = h.withRole('wolf-cub');
+    const wolf = h.withRole('wolf');
     const victim = h.withRole('villager');
     const other = h.withRole('seer');
 
-    // Alpha infection reads as an infection, not a maul.
+    // Alpha infection gets its own clear line (not a maul vote).
     await h.manager.submit({ guildId: GUILD, actorId: alpha, ability: 'infect', targets: [victim] });
-    assert.match(h.packEdits().at(-1).payload.content, /infects/);
+    let text = h.packEdits().at(-1).payload.content;
+    assert.match(text, /infection/i, 'dedicated Alpha infection line is shown in the pack vote');
+    assert.ok(text.includes(victim) || /Player \d+/.test(text), 'infection target is shown');
+    assert.doesNotMatch(text, /Tally:\*\*[^\n]*infect/i, 'infection is not counted as a maul vote');
+    const infectTally = text.match(/Tally:\*\* ([^\n]*)/);
+    assert.ok(!infectTally || !infectTally[1].includes(String(victim).replace('u', 'Player ')), 'maul tally does not include the infection target');
 
-    // Cub bonus: two targets in one pack vote.
+    // A maul vote afterwards: tally counts only the maul, infection line remains visible.
+    await h.manager.submit({ guildId: GUILD, actorId: cub, ability: 'maul', targets: [other] });
+    text = h.packEdits().at(-1).payload.content;
+    assert.match(text, /infection/i, 'infection line remains visible after a maul vote');
+    assert.match(text, /Tally:\*\* Player \d+ 1/, 'maul tally counts only the maul vote');
+
+    // Wolf mauls the infection target too: tally = 1 maul; infection still separate.
+    await h.manager.submit({ guildId: GUILD, actorId: wolf, ability: 'maul', targets: [victim] });
+    text = h.packEdits().at(-1).payload.content;
+    assert.match(text, /infection/i, 'infection line still visible');
+    const tallyLine = (text.match(/Tally:\*\* ([^\n]*)/) || [])[1] ?? '';
+    assert.ok(/Player \d+ 1/.test(tallyLine) && !/Player \d+ 2/.test(tallyLine), `maul tally excludes the infect: ${tallyLine}`);
+  });
+
+  it('labels the cub-bonus double maul', async () => {
+    const h = await game(['alpha-wolf', 'wolf-cub', 'seer', 'doctor', 'villager']);
+    const cub = h.withRole('wolf-cub');
+    const victim = h.withRole('villager');
+    const other = h.withRole('seer');
     h.manager._patchFlags(GUILD, { cubBonusArmed: true });
     const res = await h.manager.submit({ guildId: GUILD, actorId: cub, ability: 'maul', targets: [victim, other] });
     assert.equal(res.ok, true, res.content);

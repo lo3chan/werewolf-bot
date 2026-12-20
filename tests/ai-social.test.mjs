@@ -144,6 +144,16 @@ describe('narrator §7.2 gemma prompt shape + redaction', () => {
     assert.equal(body.contents[0].parts[0].text, 'PAYLOAD');
   });
 
+  it('redactForAI keeps the hidden curse reveal verbatim (never the true role)', () => {
+    const r = redactForAI({
+      deaths: [{ name: 'Ava', revealedRole: 'Unknown (hidden by a curse)', cause: 'curse', lastWords: '' }],
+      rumorCount: 0,
+      thwartedAttack: false,
+    });
+    assert.deepEqual(r.revealedRoles, ['Unknown (hidden by a curse)']);
+    assert.ok(!JSON.stringify(r).includes('Seer'), 'true role must not leak into the AI payload');
+  });
+
   it('redactForAI keeps 6 allowed fields', () => {
     const r = redactForAI({
       deaths: [{ name: 'Ava', revealedRole: 'Seer', cause: 'maul', lastWords: 'bye' }],

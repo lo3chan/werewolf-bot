@@ -57,6 +57,8 @@ export const COMMAND_NAMES = [
   'help',        // §6 compendium + autocomplete
   'myrole',      // §1.3 ephemeral role check
   'config',      // /config gemini-key §7.1
+  'taunt',       // Monster Hunter taunt to the wolf den
+  'predict',     // Monster Hunter predicts the pack maul target
 ];
 
 const SECRETS_FILE = 'secrets.json';

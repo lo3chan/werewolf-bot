@@ -13,6 +13,7 @@ import { createClient, COMMAND_NAMES } from '../src/index.js';
 
 const EXPECTED_COMMANDS = [
   'game', 'phase', 'close', 'config', 'act', 'rumor', 'lastwords', 'help', 'myrole',
+  'taunt', 'predict',
 ];
 
 describe('boot path (no login)', () => {
@@ -33,10 +34,12 @@ describe('boot path (no login)', () => {
     assert.ok(partials.includes(Number(Partials.GuildMember)), 'missing Partials.GuildMember');
   });
 
-  it('COMMAND_NAMES has exactly 9 unique entries; abilities are reached through /act', () => {
-    assert.equal(COMMAND_NAMES.length, 9);
-    assert.equal(new Set(COMMAND_NAMES).size, 9, 'duplicate command names');
+  it('COMMAND_NAMES has exactly 11 unique entries; abilities are reached through /act (except approved /predict)', () => {
+    assert.equal(COMMAND_NAMES.length, 11);
+    assert.equal(new Set(COMMAND_NAMES).size, 11, 'duplicate command names');
     assert.ok(COMMAND_NAMES.includes('act'), 'act is the ability entry point');
+    assert.ok(COMMAND_NAMES.includes('taunt'), '/taunt is the Monster Hunter den command');
+    assert.ok(COMMAND_NAMES.includes('predict'), '/predict is the approved ability-command exception');
     assert.deepEqual([...COMMAND_NAMES].sort(), [...EXPECTED_COMMANDS].sort());
   });
 

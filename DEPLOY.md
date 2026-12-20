@@ -124,13 +124,14 @@ forward-compatible needs a volume restore from backup.
    *OAuth2 user token* edit per-command role permissions - a bot token gets
    `403 Bots cannot use this endpoint` (code 20001). So:
    **Server Settings -> Integrations -> Werewolf -> Manage** and add
-   `@Werewolf Player` to `/act`, `/rumor`, `/lastwords` and `/myrole`.
+   `@Werewolf Player` to `/act`, `/rumor`, `/lastwords`, `/myrole`, `/help`,
+   `/taunt` and `/predict`.
    `/game`, `/config`, `/phase` and `/close` are already hidden from anyone
    without **Manage Server** via `default_member_permissions`.
 
 ## Operating notes
 
-- **Slash commands**: 9 commands, registered once. With `GUILD_ID` set they
+- **Slash commands**: 11 commands, registered once. With `GUILD_ID` set they
   are guild-scoped (instant propagation); without it they are global (up to an
   hour to propagate).
 - **Restart safety**: every phase transition is written to the `timers` table

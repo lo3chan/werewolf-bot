@@ -232,7 +232,7 @@ describe('slow button/select interactions defer and answer exactly once', () => 
   it('action-panel mode button defers update and edits the panel exactly once', async () => {
     const h = await setup({ start: true, roles: ['wolf', 'witch', 'doctor', 'villager', 'villager'] });
     const witch = h.userWith('witch');
-    const i = makeInteraction({ customId: 'actmode:witch:kill', userId: witch });
+    const i = makeInteraction({ customId: 'actmode:witch:curse', userId: witch });
     await h.router.handle(i);
 
     assert.equal(i.calls.deferUpdate, 1, 'slow displayNames panel work deferred via deferUpdate');
@@ -251,14 +251,14 @@ describe('slow button/select interactions defer and answer exactly once', () => 
       kind: 'select',
       customId: 'act:witch',
       userId: witch,
-      values: [`kill:${target}`],
+      values: [`curse:${target}`],
     });
     await h.router.handle(i);
 
     assert.equal(i.calls.deferUpdate, 1);
     assert.equal(i.calls.editReply.length, 1);
     assert.equal(i.calls.reply.length, 0);
-    assert.match(String(i.calls.editReply[0].content), /recorded|potion|poison/i);
+    assert.match(String(i.calls.editReply[0].content), /curse|charge|ward/i);
   });
 });
 

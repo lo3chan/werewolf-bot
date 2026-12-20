@@ -6,7 +6,7 @@
 //          1–2 Protective/Utility, 0–1 Neutral. Apprentice slots unlocked.
 //   11–13: 3 wolf-aligned (Alpha / Nightmare / Shadow pool), full Village
 //          pool, Masons in pairs/trios — never solo.
-//   14+:  ~22–25% wolf-aligned; White Werewolf replaces 1 Wolf slot.
+//   14+:  ~22–25% wolf-aligned; Traitor Wolf replaces 1 Wolf slot.
 //
 // validateSetup() enforces §3.2 Pre-Start Validation:
 //   players >= 4; >= 1 wolf-aligned killer; apprentice requires its mentor;
@@ -47,7 +47,7 @@ function bracketLarge(N) {
 }
 
 function bracketXLarge(N) {
-  // §3.2: ~22–25% wolf-aligned; White Werewolf replaces 1 Wolf slot (§4.3).
+  // §3.2: ~22–25% wolf-aligned; Traitor Wolf replaces 1 Wolf slot (§4.3).
   const wolfCount = Math.max(3, Math.round(N * 0.23));
   const pack = ['wolf', 'white-werewolf', 'alpha-wolf'];
   let i = 0;
@@ -79,7 +79,7 @@ export function autoBalance(N, overrides = {}) {
     }
   }
   if (Array.isArray(overrides.add)) base.push(...overrides.add);
-  // Force White Werewolf paranoia slot even below 14 players: replaces 1 Wolf slot.
+  // Force Traitor Wolf paranoia slot even below 14 players: replaces 1 Wolf slot.
   if (overrides.includeWhite && !base.includes('white-werewolf')) {
     const idx = base.indexOf('wolf');
     if (idx >= 0) base[idx] = 'white-werewolf';

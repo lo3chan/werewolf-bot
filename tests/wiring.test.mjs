@@ -60,15 +60,17 @@ describe('wiring: producer -> consumer gates', () => {
     const abilities = Object.keys(ABILITIES);
     // Surface commands, gated elsewhere: game/config/phase/close by Manage
     // Server, help is public, rumor/lastwords/myrole by the router's membership
-    // gate (COMMAND_ACCESS === 'player') plus their own alive checks, and act
-    // dispatches into ABILITIES (router refuses unknown names before submit).
-    const surface = new Set(['game', 'help', 'config', 'phase', 'close', 'rumor', 'lastwords', 'myrole', 'act']);
+    // gate (COMMAND_ACCESS === 'player') plus their own alive checks, act and
+    // predict dispatch into ABILITIES (router refuses unknown names before
+    // submit), and taunt is role-checked directly in GameManager.taunt.
+    const surface = new Set(['game', 'help', 'config', 'phase', 'close', 'rumor', 'lastwords', 'myrole', 'act', 'taunt', 'predict']);
     const missing = built.filter((n) => !surface.has(n) && !abilities.includes(n));
     assert.deepEqual(missing, [], `commands with no ABILITIES gate (never role-checked): ${missing.join(', ')}`);
-    // The ability entry point must be registered; no ability may be its own command.
+    // The ability entry point must be registered; /predict is the one
+    // approved exception to "no ability is its own slash command".
     assert.ok(built.includes('act'), '/act must be the registered ability entry point');
     const perAbility = built.filter((n) => abilities.includes(n));
-    assert.deepEqual(perAbility, [], `per-ability slash commands must be gone: ${perAbility.join(', ')}`);
+    assert.deepEqual(perAbility, ['predict'], `only /predict may be both an ability and a command: ${perAbility.join(', ')}`);
   });
 
   it('every role named in an ability gate exists in the role table', () => {

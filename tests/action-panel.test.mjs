@@ -134,8 +134,10 @@ describe('action panel shape table', () => {
   it('parses act:/actgo:/actmode: component ids', () => {
     assert.deepEqual(parseActionComponent('act:heal'), { ability: 'heal', mode: null });
     assert.deepEqual(parseActionComponent('actgo:trap'), { ability: 'trap', mode: null });
-    assert.deepEqual(parseActionComponent('actmode:witch:save'), { ability: 'witch', mode: 'save' });
-    assert.deepEqual(parseActionComponent('actmode:witch:kill'), { ability: 'witch', mode: 'kill' });
+    assert.deepEqual(parseActionComponent('actmode:witch:curse'), { ability: 'witch', mode: 'curse' });
+    assert.deepEqual(parseActionComponent('actmode:witch:ward'), { ability: 'witch', mode: 'ward' });
+    assert.equal(parseActionComponent('actmode:witch:save'), null);
+    assert.equal(parseActionComponent('actmode:witch:kill'), null);
     assert.equal(parseActionComponent('cfg:Schedule:x:on'), null);
   });
 });
@@ -177,7 +179,7 @@ describe('action panel rendering', () => {
     assert.match(panel.content, /detective/i);
   });
 
-  it('witch produces a mode control and a target select; kill then target submits mode kill', async () => {
+  it('witch produces a mode control and a target select; curse then target submits mode curse', async () => {
     const h = await startedGame(['wolf', 'witch', 'doctor', 'villager', 'villager']);
     const witch = h.userWith('witch');
     const target = h.listPlayers().find((p) => p.userId !== witch && p.alive).userId;
@@ -187,17 +189,17 @@ describe('action panel rendering', () => {
     assert.ok(res.panel.select, 'a target select');
     assert.deepEqual(
       res.panel.buttons.map((b) => b.customId),
-      ['actmode:witch:save', 'actmode:witch:kill'],
+      ['actmode:witch:ward', 'actmode:witch:curse'],
     );
 
-    // Click the "Poison someone" mode button: the panel is edited in place
+    // Click the curse mode button: the panel is edited in place
     // and the select values now carry the mode.
-    const modeAction = interaction({ type: 'button', customId: 'actmode:witch:kill', userId: witch });
+    const modeAction = interaction({ type: 'button', customId: 'actmode:witch:curse', userId: witch });
     await h.router.handle(modeAction);
     assert.equal(modeAction.replies.length, 1);
     const modeOptions = selectOptions(modeAction.replies[0]);
     assert.ok(modeOptions.length > 0);
-    assert.ok(modeOptions.every((o) => String(o.value).startsWith('kill:')));
+    assert.ok(modeOptions.every((o) => String(o.value).startsWith('curse:')));
 
     // Now choose the target through the select.
     const calls = [];
@@ -206,20 +208,20 @@ describe('action panel rendering', () => {
       calls.push(args);
       return original(args);
     };
-    const choose = interaction({ type: 'select', customId: 'act:witch', values: [`kill:${target}`], userId: witch });
+    const choose = interaction({ type: 'select', customId: 'act:witch', values: [`curse:${target}`], userId: witch });
     await h.router.handle(choose);
     assert.equal(calls.length, 1);
     assert.equal(calls[0].ability, 'witch');
-    assert.equal(calls[0].mode, 'kill');
+    assert.equal(calls[0].mode, 'curse');
     assert.deepEqual(calls[0].targets, [target]);
 
     const night = h.manager._run(h.manager._game(GUILD)).night ?? 1;
     const action = h.store.getAction(`guild:${GUILD}`, night, 'witch', witch);
-    assert.equal(action.payload.mode, 'kill');
+    assert.equal(action.payload.mode, 'curse');
     assert.deepEqual(action.payload.targets, [target]);
 
     // The confirmation edited the ephemeral message and offers "Change it".
-    assert.match(choose.replies[0].content, /recorded|potion|poison/i);
+    assert.match(choose.replies[0].content, /recorded|curse|ward|charge/i);
     assert.ok(allComponentIds(choose.replies[0]).includes('act:witch'));
   });
 

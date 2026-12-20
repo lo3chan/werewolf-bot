@@ -525,8 +525,9 @@ describe('static templates for the new kinds', () => {
     const expected = {
       village: /Village wins/i,
       wolves: /Wolves win/i,
-      white: /White Werewolf/i,
-      tanner: /Tanner/i,
+      white: /Traitor Wolf wins alone/i,
+
+      tanner: /Insurance Fraudster/i,
       draw: /draw/i,
     };
     for (const [outcome, re] of Object.entries(expected)) {

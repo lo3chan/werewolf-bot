@@ -40,9 +40,9 @@ const KNOWN_SECRET_ROLES = Object.freeze([
   'Assassin',
   'Necromancer',
   'Drunk',
-  'Tanner',
+  'Insurance Fraudster',
   'Arsonist',
-  'White Werewolf',
+  'Traitor Wolf',
   'Collaborator',
   'Detective',
 ]);

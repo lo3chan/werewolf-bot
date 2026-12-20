@@ -85,7 +85,7 @@ export const ROLE_CARDS = {
     'Wolf Team',
     'Your team wins once the living wolves (including a Collaborator) equal or outnumber everyone else.',
     'Use `/act` each night to choose Infect and pick a player: `/act ability:infect player:<name>`. Once per game, and it replaces that night\'s pack maul.',
-    'The victim becomes a Wolf instead of dying; no heal or save can stop the conversion, but an armed trap cancels it.\n- You can infect once per game. You cannot infect a Wolf, a wolf variant, or the White Werewolf; a Collaborator can still be converted into a real Wolf.\n- An infected Mason loses access to #mason-lodge unless the admin enables Double-Agent Mode (the turned Mason keeps the lodge as a spy).\n- An infected Tanner loses their neutral win.',
+    'The victim becomes a Wolf instead of dying; no heal or ward can stop the conversion, but an armed trap cancels it.\n- You can infect once per game. You cannot infect a Wolf, a wolf variant, or the Traitor Wolf; a Collaborator can still be converted into a real Wolf. Any infection that fails to convert - the Monster Hunter fighting it off, a haunt, or an invalid or dead target - returns your infection charge, so you may try again later.\n- An infected Mason loses access to #mason-lodge unless the admin enables Double-Agent Mode (the turned Mason keeps the lodge as a spy).\n- An infected Insurance Fraudster loses their neutral win.',
   ),
   'shadow-wolf': C(
     'Wolf Team',
@@ -95,73 +95,73 @@ export const ROLE_CARDS = {
   ),
   'white-werewolf': C(
     'Neutral (Solo)',
-    'You win by being the last player standing.',
-    'Use `/act` each night to vote with the pack (`/act ability:maul player:<name>`), and on every third night (3, 6, 9...) you may choose Betray and pick a Wolf to kill: `/act ability:betray player:<name>`. Betray is optional - you can always keep mauling with the pack.',
-    'You read as a Wolf, share #wolf-den, and join the pack maul.\n- The wolves cannot win while you are alive.\n- Betray is optional and works only on every third night (3, 6, 9...); a heal or save on the target blocks it.',
+    'You win alone when every other Wolf is dead and you are still alive. While you live, the pack cannot win.',
+    'Use `/act` each night to vote with the pack (`/act ability:maul player:<name>`), and from Night 2, once per game, you may instead choose Betray and pick a fellow Wolf: `/act ability:betray player:<name>`. Betray is optional - you can always keep mauling with the pack.',
+    'The Seer and Detective read you as a Wolf before you betray, and Not a Wolf after. You share #wolf-den and join the pack maul.\n- The wolves cannot win while you are alive; you win alone once every other Wolf is dead.\n- Betray is optional, once per game from Night 2: you mark one fellow Wolf, who dies at dawn as a normal kill. The charge is spent on the attempt, so a Doctor heal or a Witch ward on the target blocks it. You cannot target yourself, and you cannot betray if you have lost your role or been infected.',
   ),
   'seer': C(
     'Village Team',
-    'Eliminate every living Wolf, including the White Werewolf.',
+    'Eliminate every living Wolf, including the Traitor Wolf.',
     'Use `/act` each night to choose Inspect and pick a player: `/act ability:inspect player:<name>`.',
-    'You learn whether the player reads as a Wolf or Not a Wolf.\n- A Collaborator reads Not a Wolf, and a framed player reads Wolf.\n- A haunt blocks your result for that night.\n- An Apprentice can inherit your role if you die.',
+    'You learn whether the player reads as a Wolf or Not a Wolf.\n- A Collaborator reads Not a Wolf, a framed player reads Wolf, the Traitor Wolf reads Wolf before betrayal and Not a Wolf after, and the Monster Hunter reads as a Wolf.\n- A haunt blocks your result for that night.\n- An Apprentice can inherit your role if you die.',
   ),
   'detective': C(
     'Village Team',
-    'Eliminate every living Wolf, including the White Werewolf.',
+    'Eliminate every living Wolf, including the Traitor Wolf.',
     'Use `/act` each night to choose Investigate and pick three different players: `/act ability:investigate`.',
-    'You learn only Yes or No: Yes means at least one of the three reads as a Wolf, and you are not told which one.\n- All three must be living and different from each other; you may include yourself.\n- An Apprentice can inherit your role if you die.',
+    'You learn only Yes or No: Yes means at least one of the three reads as a Wolf, and you are not told which one.\n- Traitor Wolf counts as a Wolf before betrayal and Not a Wolf after; the Monster Hunter also counts as a Wolf.\n- All three must be living and different from each other; you may include yourself.\n- An Apprentice can inherit your role if you die.',
   ),
   'doctor': C(
     'Village Team',
-    'Eliminate every living Wolf, including the White Werewolf.',
+    'Eliminate every living Wolf, including the Traitor Wolf.',
     'Use `/act` each night to choose Heal and pick a player: `/act ability:heal player:<name>`.',
-    'A heal blocks the pack maul and the White Werewolf\'s betrayal on that player; it cannot stop an Alpha Wolf\'s infection.\n- You cannot heal the same player two nights in a row unless the admin turned on repeat healing.\n- An Apprentice can inherit your role if you die.',
+    'A heal blocks the pack maul and the Traitor Wolf\'s betrayal on that player; it cannot stop an Alpha Wolf\'s infection.\n- You cannot heal the same player two nights in a row unless the admin turned on repeat healing.\n- An Apprentice can inherit your role if you die.',
   ),
   'witch': C(
     'Village Team',
-    'Eliminate every living Wolf, including the White Werewolf.',
-    'Use `/act` each night to choose Witch, pick save or kill, and pick a player: `/act ability:witch mode:save player:<name>` or `/act ability:witch mode:kill player:<name>`. Save protects the doomed victim; kill strikes a player of your choice.',
-    'The bot privately pings you with the player the pack is about to maul - never if the Alpha Wolf infects someone that night, and it waits for the lockout while infection is still possible.\n- Save blocks the maul and betrayal on that player; it cannot stop an Alpha Wolf\'s infection. Aiming a save at an infection target is ignored and keeps your potion.\n- Kill ignores a trap but is stopped by a Doctor\'s heal.\n- You have only one potion for the whole game, and the first save or kill uses it up.\n- An Apprentice can inherit your role if you die.',
+    'Eliminate every living Wolf, including the Traitor Wolf.',
+    'Use `/act` each night to place or move your Ward, or to cast a Curse: `/act ability:witch mode:ward|curse player:<name>`, or use the `/act` panel. Ward placement and moves are free; a Curse spends your one charge.',
+    'The bot may privately ping you when the pack is about to maul someone, telling you to use `/act` to ward or curse - never on an infection night, and not while an infection is still possible.\n- You have one charge total, spent only by casting a Curse or when your Ward actually saves someone from a night kill; after that you are plain Village. Placing and moving the Ward is free: one active ward at a time, never on yourself, movable to a new living player on a later night.\n- Curse is an unblockable magic kill: a Doctor heal cannot stop it. Casting it spends your charge, removes your own Ward, and the public does not learn the role (shown as Unknown (hidden by a curse)).\n- A triggered Ward protects from one night kill and is then removed. It is not used up if a Doctor already stopped that kill, and it cannot stop infection or conversion. Only you privately learn the true role of a player you curse or ward-save.\n- An Apprentice can inherit your role if you die.',
   ),
   'trapper': C(
     'Village Team',
-    'Eliminate every living Wolf, including the White Werewolf.',
+    'Eliminate every living Wolf, including the Traitor Wolf.',
     'Use `/act` each night to choose Trap: `/act ability:trap`. It needs no target - it arms on yourself.',
-    'You can arm your trap once per game (the admin can allow more uses).\n- An armed trap cancels a maul or infection on you and kills one of the attacking wolves at random.\n- A Witch\'s kill ignores your trap.\n- Trap arms on yourself; the Detective may also name themselves in an investigation.',
+    'You can arm your trap once per game (the admin can allow more uses).\n- An armed trap cancels a maul or infection on you and kills one of the attacking wolves at random.\n- A Witch\'s curse ignores your trap.\n- Trap arms on yourself; the Detective may also name themselves in an investigation.',
   ),
   'shaman': C(
     'Village Team',
-    'Eliminate every living Wolf, including the White Werewolf.',
+    'Eliminate every living Wolf, including the Traitor Wolf.',
     'Use `/act` at night to choose Revive and pick a dead player: `/act ability:revive player:<name>`.',
     'The player returns to life at Morning Start.\n- You can revive once per game, and only at night.\n- If you revive a mentor whose Apprentice already took over the role, they come back as a plain Villager.\n- An Apprentice can inherit your role if you die.',
   ),
   'mason': C(
     'Village Team',
-    'Eliminate every living Wolf, including the White Werewolf.',
+    'Eliminate every living Wolf, including the Traitor Wolf.',
     'No night action. You share #mason-lodge with the other Masons, created when two or more Masons are in the game.',
     'Masons never start alone: they are dealt in pairs or groups of three.\n- You read as Not a Wolf.\n- An Alpha Wolf\'s infection cuts off your #mason-lodge access unless the admin allows protected Masons to keep it.',
   ),
   'psychic': C(
     'Village Team',
-    'Eliminate every living Wolf, including the White Werewolf.',
+    'Eliminate every living Wolf, including the Traitor Wolf.',
     'No night action. You receive short, anonymous snippets of #wolf-den talk by private message.',
     'Each snippet has names, mentions, and emojis stripped out, and arrives after a random 15 to 45 minute delay so timing cannot be linked to the den.\n- Your own messages in #wolf-den are never sent to you.',
   ),
   'mayor': C(
     'Village Team',
-    'Eliminate every living Wolf, including the White Werewolf.',
+    'Eliminate every living Wolf, including the Traitor Wolf.',
     'No night action. Your vote in the Day hanging ballot counts as two.',
     'Your double vote applies as long as you are alive.\n- The 2-vote minimum still applies to the weighted total.\n- A tie still means No Lynch.\n- An Apprentice can inherit your role if you die.',
   ),
   'assassin': C(
     'Village Team',
-    'Eliminate every living Wolf, including the White Werewolf.',
+    'Eliminate every living Wolf, including the Traitor Wolf.',
     'Use `/act` in any phase to choose Assassinate and pick a player: `/act ability:assassinate player:<name>`. Once per game.',
     'The kill is instant, and you become a plain Villager afterwards.\n- You can assassinate once per game.\n- Your kill can set off an Arsonist\'s retaliation or a Wolf Cub\'s dying bonus.\n- A player you kill loses any pending vote or night action.',
   ),
   'necromancer': C(
     'Village Team',
-    'Eliminate every living Wolf, including the White Werewolf.',
+    'Eliminate every living Wolf, including the Traitor Wolf.',
     'No night action. While you are alive you can read and write in #graveyard, so you can talk with the dead.',
     'Your access is granted when the game starts and lasts while you live.\n- You read as Not a Wolf.\n- An Apprentice can inherit your role if you die.',
   ),
@@ -179,19 +179,19 @@ export const ROLE_CARDS = {
   ),
   'tanner': C(
     'Neutral (Chaos)',
-    'You win by getting yourself killed on Night 3.',
-    'No night action. Talk the village and the wolves into hanging you.',
-    'Your win only triggers if you die on Night 3.\n- The admin can change this to a shared win or turn the rule off.\n- If an Alpha Wolf infects you, you lose your solo win.',
+    'You win only if the village hangs you on the Day after your rolled Night.',
+    'No night action. At game start you privately roll 1d4 (Night 1-4) - only you are told the result in your role card. Talk the village into hanging you on exactly that Day.',
+    'You must be hanged on the Day after your rolled Night (the hanging when the game night number equals your roll).\n- Dying at night never wins, and being hanged on any other Day never wins.\n- The admin can switch you between a solo win and a shared win.\n- If an Alpha Wolf infects you, you lose your neutral win.',
   ),
   'arsonist': C(
     'Village Team',
-    'Eliminate every living Wolf, including the White Werewolf. If your fire kills everyone left, the game can end in a Draw.',
+    'Eliminate every living Wolf, including the Traitor Wolf. If your fire kills everyone left, the game can end in a Draw.',
     'Use `/act` while alive to choose Douse and pick a player: `/act ability:douse player:<name>`. You can douse by day or by night; a daytime pick takes effect that coming night.',
     'You can keep one player doused at a time - dousing someone new replaces your old target.\n- When you die, your most recently doused player dies with you if they are still alive.\n- With no target marked, or a target already dead, nothing happens.',
   ),
   'villager': C(
     'Village Team',
-    'Eliminate every living Wolf, including the White Werewolf.',
+    'Eliminate every living Wolf, including the Traitor Wolf.',
     'No night action. Vote in the Day hanging ballot in #village-square.',
     'At least 2 weighted votes are needed to hang anyone, and a tie for first place means No Lynch.\n- A Silencer Wolf can stop you talking in #village-square, but never your vote.',
   ),
@@ -201,9 +201,31 @@ export const ROLE_CARDS = {
     ? {
         'jesus': C(
           'Village Team',
-          'Eliminate every living Wolf, including the White Werewolf.',
+          'Eliminate every living Wolf, including the Traitor Wolf.',
           'No night action while you are dead. Once you have risen, use `/act` each night to choose Heal and pick another living player: `/act ability:heal player:<name>`.',
           'If you are killed, you rise again at the dawn three nights later. You only gain the heal after returning to life, and each night you can heal one other living player, never yourself.',
+        ),
+      }
+    : {}),
+  // Monster Hunter and Martyr: advertised only once the engine registry
+  // deals them, so ROLE_CARDS keeps mirroring ROLES before and after.
+  ...(ROLES['monster-hunter']
+    ? {
+        'monster-hunter': C(
+          'Village Team',
+          'Eliminate every living Wolf, including the Traitor Wolf.',
+          'Each night, predict who the pack will maul: `/predict` or `/act ability:predict player:<name>`. You can also taunt the wolves at any time while alive: `/taunt text:<message>`.',
+          'Wolf mauls and infection cannot kill or turn you: the pack is told "Your target fought off the kill.", and an infection attempt fails with "Your target fought off the infection \u2014 they cannot be turned." while the infection charge is returned.\n- You read as a Wolf to the Seer, Detective and Apprentice, but the Wolf Seer learns your exact role. Only village kills can remove you: a Day hanging, a Witch curse, an Assassin strike, or an Arsonist retaliation. You reveal as Monster Hunter when you die, with no dying curse.\n- Two correct predictions in a row loose the hounds on a random living wolf at dawn - that kill cannot be blocked. A wrong or skipped prediction, an infection night, or being haunted resets your trail, and if you die the hunt stops at once.\n- Your taunts are posted anonymously in the wolf den as **The Hunter:** <message>. You can taunt as often as you like, day or night, while alive; mentions are stripped.\n- An admin can deal you in a custom setup, like any other role.',
+        ),
+      }
+    : {}),
+  ...(ROLES.martyr
+    ? {
+        'martyr': C(
+          'Village Team',
+          'Eliminate every living Wolf, including the Traitor Wolf.',
+          'Once per game at night, confirm your sacrifice: `/act ability:martyr`. It needs no target - you will take the pack maul meant for someone else.',
+          'All pack maul targets that night hit you instead, and each spared player is privately told "You were spared last night \u2014 the Martyr took the killing blow meant for you."\n- The charge is spent when you confirm, even if the wolves maul nobody, and a haunt stops the redirect while still spending it.\n- Infection and betrayal are not redirected - only the pack maul.\n- A Doctor heal or a triggered Witch ward on you can still save you. If you die, you reveal as Martyr.',
         ),
       }
     : {}),
@@ -217,7 +239,7 @@ const COMMAND_META = {
   game: {
     usage: '/game create | start | menu | cancel',
     summary: 'Create a lobby, start the game, open the setup menu, or cancel the game.',
-    short: 'create, start, or cancel a game, or open the setup menu.',
+    short: 'create, start or cancel a game.',
     who: 'Admin (needs Manage Server)',
     example: '/game create morning:08:00 night:20:00',
   },
@@ -231,7 +253,7 @@ const COMMAND_META = {
   rumor: {
     usage: '/rumor text:<message>',
     summary: 'Post an anonymous rumor in the village (500 characters max).',
-    short: 'post an anonymous rumor (500 characters max).',
+    short: 'post an anonymous rumor.',
     who: 'Player (alive, in a game)',
     example: '/rumor text:Watch the baker after dark.',
   },
@@ -245,7 +267,7 @@ const COMMAND_META = {
   help: {
     usage: '/help [role|<command>]',
     summary: 'Show the how-to-play guide, a role guide, or help for a command. Role names autocomplete.',
-    short: 'this guide, a role guide, or help for a command.',
+    short: 'guide, role or command help.',
     who: 'Everyone',
     example: '/help role:seer',
   },
@@ -273,9 +295,23 @@ const COMMAND_META = {
   close: {
     usage: '/close',
     summary: 'Close #village-square after the post-game break; the next game opens a fresh one.',
-    short: 'close #village-square after the post-game break.',
+    short: 'close #village-square after the break.',
     who: 'Admin (needs Manage Server)',
     example: '/close',
+  },
+  taunt: {
+    usage: '/taunt text:<message>',
+    summary: 'Monster Hunter only: post an anonymous taunt to the wolf den as **The Hunter:** <message>. Unlimited while alive, day or night; mentions are stripped.',
+    short: 'Monster Hunter: taunt wolves.',
+    who: 'Player (living Monster Hunter only)',
+    example: '/taunt text:Nice try, wolves.',
+  },
+  predict: {
+    usage: '/predict target:<player> - or /act ability:predict player:<name>',
+    summary: 'Monster Hunter only: each night, predict who the pack will maul. Two correct predictions in a row loose the hounds on a random living wolf.',
+    short: 'Monster Hunter: predict maul.',
+    who: 'Player (living Monster Hunter, at night)',
+    example: '/predict target:Ava',
   },
 };
 
@@ -286,7 +322,7 @@ export const COMMAND_HELP = Object.freeze(
 );
 
 // Commands are listed in the general guide in two separate groups.
-const PLAYER_COMMANDS = ['help', 'myrole', 'act', 'rumor', 'lastwords'];
+const PLAYER_COMMANDS = ['help', 'myrole', 'act', 'rumor', 'lastwords', 'taunt', 'predict'];
 const ADMIN_COMMANDS = ['game', 'config', 'phase', 'close'];
 
 // Per local docs: discord-api-docs/developers/interactions/
@@ -439,13 +475,13 @@ function generalSections(settings, nowMs = Date.now()) {
 
   const nextTimes = nextPhaseTimes(nowMs, morningRaw, nightRaw, zone);
   const scheduleLines = [
-    `- Morning Start: **${morning}**${scheduleNextTag(nextTimes.morningAt)} - the night resolves and the Day opens.`,
-    `- Night Start: **${night}**${scheduleNextTag(nextTimes.nightAt)} - voting closes and the most-voted player is hanged.`,
+    `- Morning Start: **${morning}**${scheduleNextTag(nextTimes.morningAt)} - night resolves, Day opens.`,
+    `- Night Start: **${night}**${scheduleNextTag(nextTimes.nightAt)} - votes close, most-voted hangs.`,
   ];
 
   const votingLines = [
-    '- Click a player to vote for them, or **Kill No One** to hang nobody.',
-    '- Changed your mind? Click the same choice again to withdraw your vote.',
+    '- Click a player to vote, or **Kill No One** for nobody.',
+    '- Click the same choice again to withdraw your vote.',
     '- Most votes wins: that player hangs, or nobody if **Kill No One** wins.',
     '- At least 2 votes are needed to hang anyone.',
     randomTie
@@ -456,8 +492,8 @@ function generalSections(settings, nowMs = Date.now()) {
   ];
 
   const nightLines = [
-    '- Use `/act` to open your role\'s action panel, tailored to what your role can do.',
-    '- Change your pick any time until dawn; **Kill No One** is a pack vote option too.',
+    '- Use `/act` for your role\'s tailored action panel.',
+    '- Change your pick until dawn; **Kill No One** is a pack option.',
     '- Wolves coordinate together in #wolf-den.',
     '- Night results arrive privately.',
   ];

@@ -148,13 +148,16 @@ const SPEC_COMMANDS = [
   'inspect', 'investigate', 'heal', 'witch', 'trap', 'revive', 'assassinate',
   // §4.3 neutral/chaos
   'douse', 'betray',
+  // Monster Hunter hunt + Martyr sacrifice, also reached through /act.
+  'predict', 'martyr',
 ];
 // The complete registered slash surface: the collapsed ability command, the
-// social/role commands and the admin extensions (/phase, /close).
-const SURFACE_COMMANDS = ['game', 'phase', 'close', 'config', 'act', 'rumor', 'lastwords', 'help', 'myrole'];
-ok('COMMAND_NAMES covers the 9-command surface', SURFACE_COMMANDS.every((c) => COMMAND_NAMES.includes(c)));
+// social/role commands and the admin extensions (/phase, /close). taunt/predict
+// are Monster Hunter player commands (predict also via /act ability:predict).
+const SURFACE_COMMANDS = ['game', 'phase', 'close', 'config', 'act', 'rumor', 'lastwords', 'help', 'myrole', 'taunt', 'predict'];
+ok('COMMAND_NAMES covers the 11-command surface', SURFACE_COMMANDS.every((c) => COMMAND_NAMES.includes(c)));
 ok(
-  'COMMAND_NAMES has no extras beyond the 9-command surface',
+  'COMMAND_NAMES has no extras beyond the 11-command surface',
   COMMAND_NAMES.every((c) => SURFACE_COMMANDS.includes(c)),
 );
 ok('COMMAND_NAMES has no duplicates', new Set(COMMAND_NAMES).size === COMMAND_NAMES.length);
@@ -166,9 +169,12 @@ ok(
 );
 {
   const builtNames = (await import('../src/runtime/commands.js')).buildCommands().map((c) => c.toJSON().name);
+  // /predict is an approved top-level Monster Hunter command (not a legacy
+  // per-ability command): it stays dispatchable through /act as well.
+  const DIRECT_ABILITY_COMMANDS = new Set(['predict']);
   ok(
     'no ability name is registered as its own slash command',
-    SPEC_COMMANDS.every((a) => !COMMAND_NAMES.includes(a) && !builtNames.includes(a)),
+    SPEC_COMMANDS.every((a) => DIRECT_ABILITY_COMMANDS.has(a) || (!COMMAND_NAMES.includes(a) && !builtNames.includes(a))),
   );
 }
 
@@ -209,7 +215,8 @@ ok(
   const SECRET_LITERALS = [
     'Wolf', 'Alpha Wolf', 'Seer', 'Doctor', 'Mayor', 'Mason', 'Psychic',
     'Witch', 'Trapper', 'Shaman', 'Assassin', 'Necromancer', 'Drunk',
-    'Tanner', 'Arsonist', 'White Werewolf', 'Collaborator', 'Detective',
+    'Insurance Fraudster', 'Arsonist', 'Traitor Wolf', 'Collaborator', 'Detective',
+    'Monster Hunter', 'Martyr',
   ];
   const ROLE_API = /roles\.(add|remove|create|set)|setRoles|ALIVE_ROLE|DEAD_ROLE|pingRole|PUBLIC_STATE_ROLES/i;
   const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -504,7 +511,7 @@ ok(
   ok('every role card carries the shared how-to-play primer',
     /export function howToPlay\(settings = \{\}/.test(game)
     && /howToPlay\(settings/.test(game)
-    && /_roleCard\(roleId, rolesByUser, game\.settings/.test(game)
+    && /_roleCard\(roleId, rolesByUser, .*settings/.test(game)
     && /_roleCard\(me\.role, rolesByUser, game\.settings/.test(game)
     && fs.existsSync(path.join(repoRoot, 'tests/role-primer.test.mjs')));
   // Role cards are player-facing briefings, not the /help compendium dump: no

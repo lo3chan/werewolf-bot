@@ -128,11 +128,20 @@ describe('/act command surface', () => {
     assert.equal(ability.autocomplete, true, 'ability is autocompleted from the caller\'s role');
   });
 
-  it('no ability has its own registered slash command', () => {
+  it('only predict (approved exception) has its own slash command; all other abilities use /act', () => {
     const names = new Set(built.map((c) => c.name));
+    // Exact 11-command surface: the 9 legacy commands plus /taunt and /predict.
+    assert.deepEqual([...names].sort(), ['act', 'close', 'config', 'game', 'help', 'lastwords', 'myrole', 'phase', 'predict', 'rumor', 'taunt']);
     for (const ability of Object.keys(ABILITIES)) {
-      assert.ok(!names.has(ability), `${ability} must not be a registered command any more`);
+      if (ability === 'predict') {
+        assert.ok(names.has(ability), '/predict is the one approved ability that is also a command');
+      } else {
+        assert.ok(!names.has(ability), `${ability} must be reached through /act, not its own command`);
+      }
     }
+    // /taunt is role-checked in GameManager.taunt, not an ABILITIES entry.
+    assert.ok(!('taunt' in ABILITIES), 'taunt must not be an ABILITIES entry');
+    assert.ok(names.has('taunt'), '/taunt must be registered');
   });
 
   it('is player-scoped and carries no default_member_permissions', () => {
@@ -256,15 +265,15 @@ describe('/act router dispatch', () => {
     assert.match(replyText(i), /Eclipse armed\./);
   });
 
-  it('/act ability:witch mode:kill target:<user> passes mode through to submit', async () => {
+  it('/act ability:witch mode:curse target:<user> passes mode through to submit', async () => {
     const { manager, router } = fakeManager();
-    const i = fakeInteraction({ strings: { ability: 'witch', mode: 'kill' }, users: { target: { id: 'u3' } } });
+    const i = fakeInteraction({ strings: { ability: 'witch', mode: 'curse' }, users: { target: { id: 'u3' } } });
     await router.handle(i);
     assert.equal(manager.calls.length, 1);
     const { fn, args } = manager.calls[0];
     assert.equal(fn, 'submit');
     assert.equal(args.ability, 'witch');
-    assert.equal(args.mode, 'kill');
+    assert.equal(args.mode, 'curse');
     assert.deepEqual(args.targets, ['u3']);
   });
 });
@@ -365,30 +374,33 @@ describe('/act opens the tailored action panel', () => {
     assert.equal(componentJson(i.replies[0]).length, 0);
   });
 
-  it('white werewolf gets maul on night 2 and can switch to (optional) betray on night 3', async () => {
-    const h = await startedGame(['white-werewolf', 'doctor', 'seer', 'villager', 'villager']);
+  it('Traitor Wolf panel: Night 1 offers maul only; from Night 2 betray is offered (optional, once per game)', async () => {
+    const h = await startedGame(['white-werewolf', 'wolf', 'doctor', 'seer', 'villager']);
     const ww = userWithRole(h.store, 'white-werewolf');
-    h.manager._patchRun(GUILD, { night: 2 });
-    const nonBetray = fakeInteraction({ strings: {} });
-    nonBetray.user = { id: ww };
-    await h.router.handle(nonBetray);
-    assert.equal(allSelects(nonBetray.replies[0])[0].custom_id, 'act:maul', 'night 2: betray is not offered');
-    assert.ok(!allButtons(nonBetray.replies[0]).some((b) => b.custom_id === 'act:betray'));
+    h.manager._patchRun(GUILD, { night: 1 });
+    const n1 = fakeInteraction({ strings: {} });
+    n1.user = { id: ww };
+    await h.router.handle(n1);
+    assert.equal(allSelects(n1.replies[0])[0].custom_id, 'act:maul', 'Night 1: betray is not offered');
+    assert.ok(!allButtons(n1.replies[0]).some((b) => b.custom_id === 'act:betray'));
 
-    h.manager._patchRun(GUILD, { night: 3 });
-    const betrayNight = fakeInteraction({ strings: {} });
-    betrayNight.user = { id: ww };
-    await h.router.handle(betrayNight);
-    assert.equal(allSelects(betrayNight.replies[0])[0].custom_id, 'act:betray', 'night 3: betray is primary');
-    assert.match(replyText(betrayNight), /every third night/);
-    const ids = allButtons(betrayNight.replies[0]).map((b) => b.custom_id);
-    assert.ok(ids.includes('act:maul'), 'night 3: maul is still available as a switch button');
+    h.manager._patchRun(GUILD, { night: 2 });
+    const n2 = fakeInteraction({ strings: {} });
+    n2.user = { id: ww };
+    await h.router.handle(n2);
+    assert.match(replyText(n2), /Traitor Wolf/);
+    assert.ok(/betray/i.test(replyText(n2)), 'Night 2: betray is offered');
+    assert.match(replyText(n2), /from Night 2|once per game/i, 'panel states the Night-2 start / once-per-game limit');
+    assert.doesNotMatch(replyText(n2), /every third night/i, 'no every-third-night cadence');
+    const ids = allButtons(n2.replies[0]).map((b) => b.custom_id);
+    assert.ok(ids.includes('act:maul'), 'maul stays available as a switch button');
 
     h.manager._patchRun(GUILD, { night: 4 });
-    const offNight = fakeInteraction({ strings: {} });
-    offNight.user = { id: ww };
-    await h.router.handle(offNight);
-    assert.equal(allSelects(offNight.replies[0])[0].custom_id, 'act:maul', 'night 4: betray is not offered again');
+    const n4 = fakeInteraction({ strings: {} });
+    n4.user = { id: ww };
+    await h.router.handle(n4);
+    assert.ok(/betray/i.test(replyText(n4)), 'Night 4: betray is still offered (any night from Night 2)');
+    assert.doesNotMatch(replyText(n4), /every third night/i);
   });
 
   it('refuses dead players, non-players, lobby and missing game with the submit() wording', async () => {
@@ -574,14 +586,14 @@ describe('/act action-panel review fixes', () => {
   it('witch mode-only opens the panel in that mode without submitting', async () => {
     const h = await startedGame(['witch', 'wolf', 'seer', 'doctor', 'villager']);
     const witch = userWithRole(h.store, 'witch');
-    const cmd = fakeInteraction({ strings: { ability: 'witch', mode: 'kill' } });
+    const cmd = fakeInteraction({ strings: { ability: 'witch', mode: 'curse' } });
     cmd.user = { id: witch };
     await h.router.handle(cmd);
     assert.equal(cmd.replies.length, 1);
     const sel = allSelects(cmd.replies[0])[0];
     assert.ok(sel, 'mode-only /act opens the panel');
     assert.ok(sel.options.length > 0);
-    assert.ok(sel.options.every((o) => String(o.value).startsWith('kill:')), 'selected mode reaches the panel');
+    assert.ok(sel.options.every((o) => String(o.value).startsWith('curse:')), 'selected mode reaches the panel');
     assert.equal(h.store.getAction(`guild:${GUILD}`, 1, 'witch', witch), null);
   });
 });

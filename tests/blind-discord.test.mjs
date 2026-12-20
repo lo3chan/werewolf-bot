@@ -93,7 +93,7 @@ describe('§1.1 — only public game-state Discord roles may exist', () => {
     for (const secret of [
       'Wolf', 'Alpha Wolf', 'Seer', 'Doctor', 'Mayor', 'Mason', 'Psychic',
       'Witch', 'Trapper', 'Shaman', 'Assassin', 'Necromancer', 'Drunk',
-      'Tanner', 'Arsonist', 'White Werewolf', 'Collaborator', 'Detective',
+      'Tanner', 'Insurance Fraudster', 'Arsonist', 'Traitor Wolf', 'Collaborator', 'Detective',
       'Wolf Shaman', 'Silencer Wolf',
     ]) {
       assert.throws(() => assertNoSecretRole(secret), /§1\.1/, `leaked: ${secret}`);

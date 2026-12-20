@@ -76,11 +76,11 @@ export function adminWarningFor(userPermissions) {
 
 const WOLF_ALIGNED = new Set([
   'Wolf', 'Wolf Cub', 'Wolf Shaman', 'Wolf Seer', 'Nightmare Wolf', 'Alpha Wolf',
-  'Silencer Wolf', 'Forger Wolf', 'Shadow Wolf', 'White Werewolf', 'Collaborator',
+  'Silencer Wolf', 'Forger Wolf', 'Shadow Wolf', 'Traitor Wolf', 'Collaborator',
 ]);
 const WOLF_KILLERS = new Set([
   'Wolf', 'Wolf Cub', 'Wolf Shaman', 'Wolf Seer', 'Nightmare Wolf', 'Alpha Wolf',
-  'Silencer Wolf', 'Forger Wolf', 'Shadow Wolf', 'White Werewolf',
+  'Silencer Wolf', 'Forger Wolf', 'Shadow Wolf', 'Traitor Wolf',
   // Collaborator is wolf-aligned but NOT a killer — must not satisfy the check.
 ]);
 

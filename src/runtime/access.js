@@ -34,6 +34,8 @@ export const COMMAND_ACCESS = {
   lastwords: 'player',
   rumor: 'player',
   act: 'player',
+  predict: 'player',
+  taunt: 'player',
 };
 
 export const ADMIN_PERMISSIONS = PermissionFlagsBits.ManageGuild;

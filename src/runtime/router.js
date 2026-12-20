@@ -103,7 +103,7 @@ export function describeRouterError(err, { ref = null } = {}) {
 
 const TARGET_COMMANDS = new Set([
   'maul', 'infect', 'frame', 'sniff', 'haunt', 'silence', 'forge', 'betray',
-  'inspect', 'heal', 'witch', 'revive', 'assassinate', 'douse',
+  'inspect', 'heal', 'witch', 'revive', 'assassinate', 'douse', 'predict',
 ]);
 
 /**
@@ -303,6 +303,29 @@ export function createRouter({ manager, io, log = console, isAdmin = null, onCon
   const resolveGuildId = (interaction) =>
     interaction.guildId ?? (typeof fallbackGuildId === 'function' ? fallbackGuildId() : fallbackGuildId) ?? null;
   const makeRef = typeof newRef === 'function' ? newRef : () => randomBytes(3).toString('hex');
+  // Pending /rumor confirmations: token -> { guildId, userId, text, expiresAt }.
+  // Memory-only; expired entries swept on each /rumor (5-minute TTL).
+  const RUMOR_PENDING = new Map();
+  const RUMOR_PENDING_TTL_MS = 5 * 60 * 1000;
+  const RUMOR_PENDING_MAX = 200;
+  function sweepRumorPending(now = Date.now()) {
+    for (const [token, pending] of RUMOR_PENDING) {
+      if (!pending || pending.expiresAt <= now) RUMOR_PENDING.delete(token);
+    }
+  }
+  function storeRumorPending(token, pending) {
+    sweepRumorPending();
+    // A second /rumor from the same user replaces their previous draft.
+    for (const [t, p] of RUMOR_PENDING) {
+      if (p.guildId === pending.guildId && p.userId === pending.userId) RUMOR_PENDING.delete(t);
+    }
+    while (RUMOR_PENDING.size >= RUMOR_PENDING_MAX) {
+      const oldest = RUMOR_PENDING.keys().next().value;
+      if (oldest === undefined) break;
+      RUMOR_PENDING.delete(oldest);
+    }
+    RUMOR_PENDING.set(token, pending);
+  }
   // In-flight guards: double-clicking a lobby button must not run two
   // concurrent join/leave/start calls (start would deal roles twice).
   const IN_FLIGHT = new Set();
@@ -470,6 +493,10 @@ export function createRouter({ manager, io, log = console, isAdmin = null, onCon
       const res = await manager.eclipse({ guildId, actorId: userId });
       return ephemeral(interaction, res.content);
     }
+    if (ability === 'martyr') {
+      const res = await manager.submit({ guildId, actorId: userId, ability: 'martyr', targets: [] });
+      return ephemeral(interaction, res.content);
+    }
     if (ability === 'trap') {
       const res = await manager.submit({ guildId, actorId: userId, ability: 'trap', targets: [] });
       return ephemeral(interaction, res.content);
@@ -599,9 +626,51 @@ export function createRouter({ manager, io, log = console, isAdmin = null, onCon
       const res = await manager.help({ roleId: opts.getString('role') ?? null });
       return ephemeral(interaction, res.content);
     }
-    if (name === 'rumor') {
-      const res = await manager.rumor({ guildId, actorId: userId, text: opts.getString('text') });
+    if (name === 'taunt') {
+      const res = await manager.taunt({ guildId, actorId: userId, text: opts.getString('text') });
       return ephemeral(interaction, res.content);
+    }
+    if (name === 'predict') {
+      return dispatchAbility(interaction, 'predict', opts, { guildId, userId });
+    }
+    if (name === 'rumor') {
+      const text = opts.getString('text');
+      sweepRumorPending();
+      // Older/mock managers without rumorPreview keep the direct path so
+      // existing DM-command tests keep working.
+      if (typeof manager.rumorPreview !== 'function') {
+        const res = await manager.rumor({ guildId, actorId: userId, text });
+        return ephemeral(interaction, res.content);
+      }
+      const preview = await manager.rumorPreview({ guildId, actorId: userId, text });
+      if (!preview?.ok) return ephemeral(interaction, preview?.content ?? 'The rumor mill will not carry that whisper right now.');
+      const remaining = Number.isFinite(Number(preview.remaining)) ? Math.max(0, Math.floor(Number(preview.remaining))) : 0;
+      const prompt = `are you sure you want to send this rumor? You have ${remaining} rumors remaining for today`;
+      const token = randomBytes(16).toString('hex');
+      storeRumorPending(token, {
+        guildId,
+        userId,
+        text,
+        expiresAt: Date.now() + RUMOR_PENDING_TTL_MS,
+      });
+      markAnswered(interaction);
+      const body = {
+        content: prompt,
+        components: buttonRows([
+          { customId: `rumorconfirm:${token}`, label: 'Send rumor', style: 'Success' },
+          { customId: `rumorcancel:${token}`, label: 'Cancel', style: 'Secondary' },
+        ]),
+        allowedMentions: { parse: [] },
+        flags: MessageFlags.Ephemeral,
+      };
+      if (interaction.deferred && !interaction.replied && typeof interaction.editReply === 'function') {
+        const { flags: _flags, ...editBody } = body;
+        return interaction.editReply(editBody);
+      }
+      if (interaction.deferred || interaction.replied) {
+        return interaction.followUp(body);
+      }
+      return interaction.reply(body);
     }
     if (name === 'lastwords') {
       try {
@@ -770,6 +839,46 @@ export function createRouter({ manager, io, log = console, isAdmin = null, onCon
       const res = await manager.cancel({ guildId, channelId: interaction.channelId ?? null });
       return ephemeral(interaction, res.content);
     }
+    if (id.startsWith('rumorconfirm:') || id.startsWith('rumorcancel:')) {
+      const isConfirm = id.startsWith('rumorconfirm:');
+      const token = id.slice(isConfirm ? 'rumorconfirm:'.length : 'rumorcancel:'.length);
+      const pending = RUMOR_PENDING.get(token);
+      // Validate before deferUpdateFor: refusals must stay ephemeral
+      // follow-ups, not edits of the (possibly other user's) prompt.
+      if (!pending || pending.expiresAt <= Date.now()) {
+        if (pending) RUMOR_PENDING.delete(token);
+        return ephemeral(interaction, 'This rumor confirmation is no longer valid. Run /rumor again.');
+      }
+      if (pending.guildId !== guildId) {
+        return ephemeral(interaction, 'This rumor confirmation is no longer valid. Run /rumor again.');
+      }
+      if (pending.userId !== userId) {
+        return ephemeral(interaction, 'This rumor confirmation is not yours.');
+      }
+      // Delete before sending so a double-click cannot double-post.
+      RUMOR_PENDING.delete(token);
+      if (!isConfirm) {
+        await deferUpdateFor(interaction);
+        markAnswered(interaction);
+        const body = { content: 'Rumor cancelled.', components: [], allowedMentions: { parse: [] } };
+        if (interaction.deferred && !interaction.replied && typeof interaction.editReply === 'function') {
+          return interaction.editReply(body);
+        }
+        if (typeof interaction.update === 'function' && interaction.isFromMessage?.()) return interaction.update(body);
+        if (interaction.deferred || interaction.replied) return interaction.followUp({ ...body, flags: MessageFlags.Ephemeral });
+        return interaction.reply({ ...body, flags: MessageFlags.Ephemeral });
+      }
+      await deferUpdateFor(interaction);
+      const res = await manager.rumor({ guildId: pending.guildId, actorId: pending.userId, text: pending.text });
+      markAnswered(interaction);
+      const body = { content: String(res?.content ?? '').slice(0, 2000), components: [], allowedMentions: { parse: [] } };
+      if (interaction.deferred && !interaction.replied && typeof interaction.editReply === 'function') {
+        return interaction.editReply(body);
+      }
+      if (typeof interaction.update === 'function' && interaction.isFromMessage?.()) return interaction.update(body);
+      if (interaction.deferred || interaction.replied) return interaction.followUp({ ...body, flags: MessageFlags.Ephemeral });
+      return interaction.reply({ ...body, flags: MessageFlags.Ephemeral });
+    }
     if (id.startsWith('vote:')) {
       const res = await manager.vote({ guildId, voterId: userId, targetId: id.slice(5), messageId: interaction.message?.id ?? null });
       return ephemeral(interaction, res.content);
@@ -873,12 +982,12 @@ export function createRouter({ manager, io, log = console, isAdmin = null, onCon
       let targets = values.map(String);
       let mode = act.mode;
       if (act.ability === 'witch') {
-        const prefixed = /^(save|kill):(.+)$/.exec(targets[0]);
+        const prefixed = /^(ward|curse):(.+)$/.exec(targets[0]);
         if (prefixed) {
           mode = prefixed[1];
           targets = [prefixed[2]];
         } else if (!mode) {
-          mode = 'save';
+          mode = 'ward';
         }
       }
       const res = await manager.submit({ guildId, actorId: userId, ability: act.ability, targets, mode });

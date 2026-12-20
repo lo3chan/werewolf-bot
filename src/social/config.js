@@ -35,7 +35,7 @@ export const rumorSchema = z.object({
 
 export const roleTweaksSchema = z.object({
   drunkAwakenNight: z.number().int().min(1).max(10).default(3),
-  tannerMode: z.enum(['Instant Solo Win', 'Shared Win on Night 3 Death']).default('Instant Solo Win'),
+  tannerMode: z.enum(['Instant Solo Win', 'Shared Win on Night 3 Death', 'Shared Win on Rolled-Night Hang']).default('Instant Solo Win'),
   doctorRepeat: z.boolean().default(false),
   trapperCharges: z.number().int().min(0).max(10).default(1),
   collaboratorDenAccess: z.boolean().default(false),

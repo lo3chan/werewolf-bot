@@ -122,7 +122,7 @@ describe('Brief A: read-only toggle + first-night numbering + timestamps', () =>
     assert.ok(!content.includes(`<@${cub.userId}>`), 'dead wolf is excluded');
     assert.deepEqual(denNight[0].payload.allowedMentions, { parse: [], users: [wolf.userId] });
     assert.ok(!content.includes(publicLore), 'wolf-den lore is distinct from the public village post');
-    assert.match(content, /belongs to the pack/, 'wolf-perspective lore');
+    assert.match(content, /finds the pack gathered in the dark/, 'third-person wolf-den lore');
     assert.ok(content.indexOf('**Wolf den — Night 1.**') > content.indexOf(`<@${wolf.userId}>`), 'headline follows mentions');
 
     const noHang = io.calls.sends.filter((s) => s.target === 'village-square' && /No hanging today/.test(s.payload.content));
@@ -161,7 +161,7 @@ describe('Brief A: read-only toggle + first-night numbering + timestamps', () =>
     const lore = night.payload.content.split('\n\n').slice(1).join('\n\n');
     assert.ok(lore.length > 0);
     assert.ok(!den.payload.content.includes(lore), 'wolf-den gets its own perspective lore');
-    assert.match(den.payload.content, /belongs to the pack/);
+    assert.match(den.payload.content, /finds the pack gathered in the dark/);
 
     const poll = io.calls.sends.find((s) => s.target === 'wolf-den' && /Pack vote - Night 1/.test(s.payload.content));
     assert.ok(poll, 'pack poll opened at night start');

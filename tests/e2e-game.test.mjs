@@ -225,30 +225,28 @@ describe('E2E-2 wolf parity victory vs collaborator-alone village win (§8.1 rul
     assert.equal(win.over, true);
     assert.equal(win.winner, 'village');
     assert.match(win.reason, /Collaborator alone/);
-    // ...while a living White Werewolf DOES block it (§8.1 rule 4 counts White).
+    // ...while a living Traitor Wolf wins alone instead (§8.1 rule 3; village win requires the Traitor dead).
     const blocked = checkWin([P('WW', 'white-werewolf'), P('V1', 'villager')], { night: 1, deaths: [] });
     assert.notEqual(blocked.winner, 'village');
   });
 });
 
 // =====================================================================
-// 3. Tanner Night-3 instant win beats everything (§8.1 rule 1)
-// =====================================================================
-describe('E2E-3 tanner Night-3 instant win (§8.1 rule 1)', () => {
-  it('tanner mauled Night 3 wins instantly even at wolf parity (rule 1 first)', () => {
-    const state = { night: 3, players: [P('T', 'tanner'), P('W', 'wolf'), P('V', 'villager')], flags: {} };
-    const out = resolveNight(state, { mauls: ['T'] });
-    assert.ok(out.deaths.some((d) => d.id === 'T' && d.role === 'tanner'));
-    assert.equal(out.win.over, true);
-    assert.equal(out.win.winner, 'tanner'); // parity (1 wolf >= 1 non-wolf) loses to rule 1
-    assert.match(out.win.reason, /§8\.1 rule 1/);
+// 3. Insurance Fraudster rolled-night hang win beats everything (§8.1 rule 1)
+describe('E2E-3 Insurance Fraudster rolled-night hang win (§8.1 rule 1)', () => {
+  it('hanged on the rolled night wins instantly even at wolf parity (rule 1 first)', () => {
+    const players = [P('T', 'tanner', false), P('W', 'wolf'), P('V', 'villager')];
+    const r = checkWin(players, { night: 2, deaths: [{ id: 'T', role: 'tanner', cause: 'hanging' }], tannerRolls: { T: 2 }, flags: { tannerRolls: { T: 2 } } });
+    assert.equal(r.over, true);
+    assert.equal(r.winner, 'tanner');
+    assert.match(r.reason, /§8\.1 rule 1/);
   });
 
-  it('tanner dying on Night 2 does NOT trigger the instant win (control)', () => {
-    const state = { night: 2, players: [P('T', 'tanner'), P('W', 'wolf'), P('V', 'villager')], flags: {} };
+  it('mauled on the rolled night does NOT win (control: night death never wins)', () => {
+    const state = { night: 3, players: [P('T', 'tanner'), P('W', 'wolf'), P('V', 'villager')], flags: { tannerRolls: { T: 3 } } };
     const out = resolveNight(state, { mauls: ['T'] });
+    assert.ok(out.deaths.some((d) => d.id === 'T' && d.role === 'tanner'));
     assert.notEqual(out.win.winner, 'tanner');
-    assert.equal(out.win.winner, 'wolves'); // W vs V parity -> rule 5
   });
 });
 

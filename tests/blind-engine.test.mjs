@@ -12,7 +12,6 @@ import {
   countsAsWolfForVillageWin,
   countsForWolfParity,
   hasDenAccess,
-  isBetrayNight,
 } from '../src/engine/roles.js';
 import { autoBalance, validateSetup } from '../src/engine/autobalance.js';
 import { resolveNight } from '../src/engine/resolver.js';
@@ -31,12 +30,13 @@ describe('blind: role flags (§4.1/§4.2/§4.3)', () => {
     assert.equal(c.killPower, false); // Passive — no killing mechanic
   });
 
-  it('§4.3 White Werewolf: neutral/solo, shares den+maul, detects as wolf, kills', () => {
+  it('§4.3 Traitor Wolf: neutral/solo, shares den+maul, detects as wolf, kills', () => {
     const w = ROLES['white-werewolf'];
     assert.equal(w.team, 'neutral'); // NOT village, NOT wolf team column
     assert.equal(isWolfTeamMember('white-werewolf'), true); // shares den, mauls with pack
     assert.equal(hasDenAccess('white-werewolf'), true); // "Shares #wolf-den and votes normally"
-    assert.equal(detectsAsWolf('white-werewolf'), true); // "Appears as a Wolf to Seer/Detective"
+    assert.equal(ROLES['white-werewolf'].name, 'Traitor Wolf', 'display name renamed (internal id stays white-werewolf)');
+    assert.equal(detectsAsWolf('white-werewolf'), true); // "Appears as a Wolf to Seer/Detective" (before betrayal)
     assert.equal(w.killPower, true); // /maul + /betray
   });
 
@@ -110,7 +110,7 @@ describe('blind: auto-balance brackets (§3.2)', () => {
     }
   });
 
-  it('14+: White Werewolf takes 1 wolf slot; wolf share ≈22–25%; masons pair', () => {
+  it('14+: Traitor Wolf takes 1 wolf slot; wolf share approx 22-25%; masons pair', () => {
     for (const n of [14, 16, 18, 20]) {
       const roles = autoBalance(n);
       assert.equal(roles.length, n);
@@ -174,30 +174,36 @@ describe('blind: pre-start validation (§3.2)', () => {
 
 // ================= §8.1 win priorities =================
 describe('blind: win priority order (§8.1 rules 1–5)', () => {
-  it('rule 1 beats rule 5: night-3 tanner death wins even at wolf parity', () => {
-    // Living wolf+villager would be parity-wolves-win, but tanner died night 3.
+  it('rule 1 beats rule 5: rolled-night hanging of the Insurance Fraudster wins even at wolf parity', () => {
     const players = [P('t', 'tanner', false), P('w', 'wolf'), P('v', 'villager')];
-    const r = checkWin(players, { night: 3, deaths: [{ id: 't', role: 'tanner' }] });
+    const r = checkWin(players, { night: 2, deaths: [{ id: 't', role: 'tanner', cause: 'hanging' }], tannerRolls: { t: 2 }, flags: { tannerRolls: { t: 2 } } });
     assert.equal(r.over, true);
     assert.equal(r.winner, 'tanner');
   });
 
-  it('rule 1 beats rule 2: all dead incl tanner on night 3 → tanner, not draw', () => {
+  it('rule 1 beats rule 2: rolled-night hanging with everyone dead -> tanner, not draw', () => {
     const players = [P('t', 'tanner', false), P('w', 'wolf', false)];
-    const r = checkWin(players, { night: 3, deaths: [{ id: 't', role: 'tanner' }, { id: 'w', role: 'wolf' }] });
+    const r = checkWin(players, { night: 1, deaths: [{ id: 't', role: 'tanner', cause: 'hanging' }, { id: 'w', role: 'wolf' }], tannerRolls: { t: 1 }, flags: { tannerRolls: { t: 1 } } });
     assert.equal(r.winner, 'tanner');
   });
 
-  it('rule 1 silent off night 3 (night 2 tanner death → game continues / wolves)', () => {
+  it('rule 1 silent otherwise: night kill on the rolled night and wrong-night hang never win', () => {
     const players = [P('t', 'tanner', false), P('w', 'wolf'), P('v', 'villager')];
-    const r = checkWin(players, { night: 2, deaths: [{ id: 't', role: 'tanner' }] });
-    assert.notEqual(r.winner, 'tanner');
+    const rolls = { tannerRolls: { t: 2 }, flags: { tannerRolls: { t: 2 } } };
+    let r = checkWin(players, { night: 2, deaths: [{ id: 't', role: 'tanner', cause: 'maul' }], ...rolls });
+    assert.notEqual(r.winner, 'tanner', 'night death on the rolled night never wins');
+    r = checkWin(players, { night: 3, deaths: [{ id: 't', role: 'tanner', cause: 'hanging' }], ...rolls });
+    assert.notEqual(r.winner, 'tanner', 'hanging on the wrong night never wins');
   });
 
-  it('rule 1 shared mode also wins on night-3 death (§3.1 second tanner mode)', () => {
+  it('rule 1 shared modes (old and new labels) win on a rolled-night hang', () => {
     const players = [P('t', 'tanner', false), P('w', 'wolf'), P('v', 'villager')];
-    const r = checkWin(players, { night: 3, tannerMode: 'shared', deaths: [{ id: 't', role: 'tanner' }] });
-    assert.equal(r.winner, 'tanner');
+    for (const mode of ['shared', 'Shared Win on Night 3 Death', 'Shared Win on Rolled-Night Hang']) {
+      const r = checkWin(players, { night: 4, tannerMode: mode, deaths: [{ id: 't', role: 'tanner', cause: 'hanging' }], tannerRolls: { t: 4 }, flags: { tannerRolls: { t: 4 } } });
+      assert.equal(r.winner, 'tanner', mode);
+    }
+    const off = checkWin(players, { night: 4, tannerMode: 'off', deaths: [{ id: 't', role: 'tanner', cause: 'hanging' }], tannerRolls: { t: 4 }, flags: { tannerRolls: { t: 4 } } });
+    assert.notEqual(off.winner, 'tanner', 'off disables the Insurance Fraudster win');
   });
 
   it('rule 2: 0 alive → draw even with dead wolves on board', () => {
@@ -206,30 +212,17 @@ describe('blind: win priority order (§8.1 rules 1–5)', () => {
     assert.equal(r.winner, 'draw');
   });
 
-  it('rule 3: white alone wins; white+pack-wolf on odd night → WOLVES parity (white excluded)', () => {
+  it('rule 3: Traitor Wolf wins alone when no other living wolves remain (regardless of villagers); no parity win while Traitor lives', () => {
     let r = checkWin([P('ww', 'white-werewolf'), P('w', 'wolf', false)], { night: 1, deaths: [] });
     assert.equal(r.winner, 'white');
-    // White alive counts as non-wolf: 1 parity-wolf >= 1 non-wolf → wolves.
-    r = checkWin([P('ww', 'white-werewolf'), P('w', 'wolf')], { night: 1, deaths: [] });
-    assert.equal(r.winner, 'wolves');
-  });
-
-  it('rule 3: white + 1 non-wolf on a betray night (every third night) -> white solo; other nights -> continues', () => {
-    const pair = () => [P('ww', 'white-werewolf'), P('v', 'villager')];
-    assert.equal(checkWin(pair(), { night: 3, deaths: [] }).winner, 'white');
-    assert.equal(checkWin(pair(), { night: 6, deaths: [] }).winner, 'white');
-    for (const n of [2, 4, 5]) {
-      const r = checkWin(pair(), { night: n, deaths: [] });
-      assert.equal(r.over, false, `night ${n} is not a betray night`);
-      assert.equal(r.winner, null);
-    }
-    const zero = checkWin(pair(), { night: 0, deaths: [] });
-    assert.equal(zero.over, false, 'night 0 guard: no solo win');
-    assert.equal(isBetrayNight(0), false);
-    assert.equal(isBetrayNight(3), true);
-    assert.equal(isBetrayNight(6), true);
-    assert.equal(isBetrayNight(9), true);
-    assert.equal(isBetrayNight(1), false);
+    // Traitor as the only living wolf wins alone even with several villagers.
+    r = checkWin([P('ww', 'white-werewolf'), P('v1', 'villager'), P('v2', 'villager'), P('v3', 'villager')], { night: 2, deaths: [] });
+    assert.equal(r.winner, 'white', 'any night: Traitor solo wins regardless of villager count');
+    // While another pack wolf lives there is no wolf parity win.
+    r = checkWin([P('ww', 'white-werewolf'), P('w', 'wolf'), P('v', 'villager')], { night: 1, deaths: [] });
+    assert.equal(r.over, false, 'no wolf parity win while the Traitor Wolf is alive');
+    r = checkWin([P('ww', 'white-werewolf'), P('w', 'wolf')], { night: 3, deaths: [] });
+    assert.equal(r.over, false, 'final-two Traitor+wolf is never an instant solo win');
   });
 
   it('rule 4 beats rule 5: collaborator + villagers → village (parity would say wolves)', () => {
@@ -242,11 +235,11 @@ describe('blind: win priority order (§8.1 rules 1–5)', () => {
     assert.notEqual(r.winner, 'village');
   });
 
-  it('rule 5: parity counts collaborator; excludes living white', () => {
+  it('rule 5: parity counts collaborator; no parity win while the Traitor Wolf lives', () => {
     // 1 wolf + 1 collaborator vs 2 villagers: 2 >= 2 → wolves.
     let r = checkWin([P('w', 'wolf'), P('c', 'collaborator'), P('v1', 'villager'), P('v2', 'villager')], { night: 2, deaths: [] });
     assert.equal(r.winner, 'wolves');
-    // 1 wolf + white vs 2 villagers: 1 < 2 (white is non-wolf) → continues.
+    // 1 wolf + Traitor vs 2 villagers: no parity win while the Traitor lives.
     r = checkWin([P('w', 'wolf'), P('ww', 'white-werewolf'), P('v1', 'villager'), P('v2', 'villager')], { night: 2, deaths: [] });
     assert.equal(r.over, false);
     // Classic parity: wolf + villager → wolves.
@@ -259,10 +252,10 @@ describe('blind: win priority order (§8.1 rules 1–5)', () => {
     assert.equal(r.winner, 'village');
   });
 
-  it('resolver end-to-end: night-3 maul on tanner → tanner win; arsonist chain → draw', () => {
+  it('resolver end-to-end: night maul on Insurance Fraudster never wins; arsonist chain → draw', () => {
     const st = NIGHT(3, [P('t', 'tanner'), P('w', 'wolf'), P('v', 'villager')]);
     const out = resolveNight(st, { mauls: ['t'] });
-    assert.equal(out.win.winner, 'tanner');
+    assert.notEqual(out.win.winner, 'tanner', 'a night kill never triggers the hanging-only Insurance Fraudster win');
     // Draw: mauled arsonist takes doused villager down; third player already dead.
     const st2 = { night: 1, players: [P('ar', 'arsonist'), P('v', 'villager'), P('w', 'wolf', false)], flags: { dousedBy: { ar: 'v' } } };
     const out2 = resolveNight(st2, { mauls: ['ar'] });
@@ -389,21 +382,23 @@ describe('blind: resolver edges (§5.2 + §8.2)', () => {
     assert.ok(out.deaths.some((d) => d.id === 'v' && d.cause === 'arsonist'));
   });
 
-  it('witch: save blocks maul; kill bypasses trapper; doctor blocks kill; 1-potion limit', () => {
+  it('witch: ward blocks maul and spends once; curse is unblockable; single charge total', () => {
     let st = NIGHT(1, [P('wt', 'witch'), P('w', 'wolf'), P('v', 'villager')]);
-    assert.ok(!resolveNight(st, { witch: { actor: 'wt', mode: 'save', target: 'v' }, mauls: ['v'] }).deaths.some((d) => d.id === 'v'));
+    let out = resolveNight(st, { witch: { actor: 'wt', mode: 'ward', target: 'v' }, mauls: ['v'] });
+    assert.ok(!out.deaths.some((d) => d.id === 'v'), 'ward saves from the night kill');
+    assert.equal(st.flags.witchUsed.wt, 'ward');
     st = NIGHT(1, [P('wt', 'witch'), P('t', 'trapper')]);
-    let out = resolveNight(st, { witch: { actor: 'wt', mode: 'kill', target: 't' }, trapArmed: 't' });
-    assert.ok(out.deaths.some((d) => d.id === 't' && d.cause === 'witch-kill'));
+    out = resolveNight(st, { witch: { actor: 'wt', mode: 'curse', target: 't' }, trapArmed: 't' });
+    assert.ok(out.deaths.some((d) => d.id === 't' && d.cause === 'curse'), 'curse kill cause is curse; trap cannot stop it');
     st = NIGHT(1, [P('wt', 'witch'), P('d', 'doctor'), P('v', 'villager')]);
-    out = resolveNight(st, { heals: { actor: 'd', target: 'v' }, witch: { actor: 'wt', mode: 'kill', target: 'v' } });
-    assert.ok(!out.deaths.some((d) => d.id === 'v'));
-    // Potion spent: second night kill fizzles.
+    out = resolveNight(st, { heals: { actor: 'd', target: 'v' }, witch: { actor: 'wt', mode: 'curse', target: 'v' } });
+    assert.ok(out.deaths.some((d) => d.id === 'v' && d.cause === 'curse'), 'Doctor heal cannot stop a curse');
+    // Charge spent: second night action fizzles.
     st = NIGHT(1, [P('wt', 'witch'), P('v1', 'villager'), P('v2', 'villager')]);
-    resolveNight(st, { witch: { actor: 'wt', mode: 'kill', target: 'v1' } });
+    resolveNight(st, { witch: { actor: 'wt', mode: 'curse', target: 'v1' } });
     st.night = 2;
-    out = resolveNight(st, { witch: { actor: 'wt', mode: 'kill', target: 'v2' } });
-    assert.ok(st.players.find((p) => p.id === 'v2').alive);
+    out = resolveNight(st, { witch: { actor: 'wt', mode: 'curse', target: 'v2' } });
+    assert.ok(st.players.find((p) => p.id === 'v2').alive, 'second curse is ignored once the charge is spent');
   });
 
   it('doctor repeat-heal toggle (§3.1): default blocks consecutive same-target; opt-in allows', () => {

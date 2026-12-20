@@ -3,14 +3,14 @@
 // The role DM (and /myrole) used to paste the whole /help compendium card:
 // internals like "step 5", the `doctorRepeatHeal` toggle name,
 // "apprentice-eligible", and the names of secret roles the player has not met
-// ("a living White Werewolf", "Alpha infection", "a lone Collaborator"). A
+// ("a living Traitor Wolf", "Alpha infection", "a lone Collaborator"). A
 // player reading their card learned the whole cast list and a pile of resolver
 // trivia, and none of the prose was formatted for a DM.
 //
 // This table is the fixed, spoiler-free version: what you are, what you do, and
 // the exact command. Detail stays in /help, which is opt-in and ephemeral.
 // Leak rules for every line here:
-//   - never name another role (no "White Werewolf", "Alpha", "Collaborator");
+//   - never name another role (no "Traitor Wolf", "Alpha", "Collaborator");
 //   - never name a setting, toggle, spec section or resolver step;
 //   - "village", "wolves", "the pack" and "the dead" are allowed.
 // tests/role-primer.test.mjs enforces both coverage and the leak rules.
@@ -69,7 +69,7 @@ export const ROLE_BRIEFS = {
     command: '/eclipse',
   },
   'white-werewolf': {
-    blurb: 'You pass as a wolf, but you win alone. On every third night (3, 6, 9...) you may kill a wolf instead of joining the pack.',
+    blurb: 'You pass as a wolf, but you win alone once every other wolf is dead. From Night 2, once per game, you may betray one fellow wolf to die at dawn instead of mauling.',
     command: '/betray target:<player>',
   },
   seer: {
@@ -85,8 +85,8 @@ export const ROLE_BRIEFS = {
     command: '/heal target:<player>',
   },
   witch: {
-    blurb: 'You hold one potion for the whole game: use it to save tonight\'s victim, or to kill someone else.',
-    command: '/witch mode:<save|kill> target:<player>',
+    blurb: 'You have one charge: place a free Ward to guard a player, or spend it on an unblockable Curse that hides their role from the public.',
+    command: '/act ability:witch mode:<ward|curse> player:<player>',
   },
   trapper: {
     blurb: 'Once per game you can arm your trap on yourself: whoever comes for you that night dies instead.',
@@ -129,7 +129,7 @@ export const ROLE_BRIEFS = {
     command: null,
   },
   tanner: {
-    blurb: 'You win on your own. The game has to take you out on night 3, so your job is to get yourself killed.',
+    blurb: 'You win on your own only if the village hangs you on the Day after your privately rolled Night (1d4, Night 1-4); only you know the roll.',
     command: null,
   },
   arsonist: {
@@ -142,6 +142,24 @@ export const ROLE_BRIEFS = {
         jesus: {
           blurb: 'You are a village passive. If you are killed, you rise again three nights later, and can then heal one other player each night.',
           command: '/heal target:<player>',
+        },
+      }
+    : {}),
+  // Monster Hunter and Martyr live in /help's detail; the DM brief stays
+  // short and spoiler-free, so it names no other role.
+  ...(ROLES['monster-hunter']
+    ? {
+        'monster-hunter': {
+          blurb: 'The pack\'s kills and infection cannot remove you. Each night predict who the pack will maul; two correct picks in a row loose the hounds on a wolf.',
+          command: '/predict target:<player>',
+        },
+      }
+    : {}),
+  ...(ROLES.martyr
+    ? {
+        martyr: {
+          blurb: 'Once per game at night you can take the pack maul meant for someone else; a heal or ward can still save you.',
+          command: '/act ability:martyr',
         },
       }
     : {}),

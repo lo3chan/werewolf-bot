@@ -1,7 +1,7 @@
 // Engine test suite — Spec v2 §3.2, §4.x, §5.2, §8.1, §8.2. No dependencies.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { ROLES, isWolfTeamMember, detectsAsWolf, isBetrayNight } from '../src/engine/roles.js';
+import { ROLES, isWolfTeamMember, detectsAsWolf } from '../src/engine/roles.js';
 import { autoBalance, validateSetup } from '../src/engine/autobalance.js';
 import { resolveNight } from '../src/engine/resolver.js';
 import { checkWin } from '../src/engine/wincheck.js';
@@ -19,6 +19,7 @@ describe('roles registry (§4.1/§4.2/§4.3)', () => {
     assert.equal(detectsAsWolf('collaborator'), false);
   });
   it('white werewolf detects as wolf but is neutral-team', () => {
+    assert.equal(ROLES['white-werewolf'].name, 'Traitor Wolf', 'display name renamed (internal id stays white-werewolf)');
     assert.equal(detectsAsWolf('white-werewolf'), true);
     assert.equal(ROLES['white-werewolf'].team, 'neutral');
     assert.equal(isWolfTeamMember('white-werewolf'), true);
@@ -158,7 +159,7 @@ describe('resolveNight 13-step order (§5.2)', () => {
     const out = resolveNight(state, { haunts: 'd', heals: { actor: 'd', target: 'v' }, mauls: ['v'] });
     assert.ok(out.deaths.some((x) => x.id === 'v' && x.cause === 'maul'));
   });
-  it('doctor blocks maul and betray; infection bypasses heal and witch save', () => {
+  it('doctor blocks maul and betray (betray charge still spent); infection bypasses heal and witch ward', () => {
     let st = { night: 2, players: [P('d', 'doctor'), P('w', 'wolf'), P('v', 'villager')], flags: {} };
     let out = resolveNight(st, { heals: { actor: 'd', target: 'v' }, mauls: ['v'] });
     assert.ok(!out.deaths.some((x) => x.id === 'v'));
@@ -170,28 +171,43 @@ describe('resolveNight 13-step order (§5.2)', () => {
     assert.ok(!out.deaths.some((x) => x.id === 'v'));
 
     st = { night: 2, players: [P('wt', 'witch'), P('a', 'alpha-wolf'), P('v', 'villager')], flags: {} };
-    out = resolveNight(st, { witch: { actor: 'wt', mode: 'save', target: 'v' }, infect: { alphaId: 'a', target: 'v' } });
-    assert.ok(out.conversions.some((c) => c.id === 'v'), 'witch save must not stop infection');
+    out = resolveNight(st, { witch: { actor: 'wt', mode: 'ward', target: 'v' }, infect: { alphaId: 'a', target: 'v' } });
+    assert.ok(out.conversions.some((c) => c.id === 'v'), 'witch ward must not stop infection');
     assert.equal(st.players.find((p) => p.id === 'v').role, 'wolf');
-    assert.equal(st.flags.witchUsed.wt, undefined, 'ignored save keeps the potion');
-    assert.ok(out.audit.some((a) => a.event === 'witch-save-ignored' && /infection/.test(a.detail)));
+    assert.equal(st.flags.witchUsed.wt, undefined, 'ward vs infection does not spend the charge');
+    assert.ok(out.audit.some((a) => /infect/i.test(a.detail)), 'audit explains the infection outcome');
 
-    st = { night: 3, players: [P('d', 'doctor'), P('ww', 'white-werewolf'), P('w', 'wolf'), P('v', 'villager')], flags: {} };
+    st = { night: 2, players: [P('d', 'doctor'), P('ww', 'white-werewolf'), P('w', 'wolf'), P('v', 'villager')], flags: {} };
     out = resolveNight(st, { heals: { actor: 'd', target: 'w' }, betray: { actor: 'ww', target: 'w' } });
-    assert.ok(!out.deaths.some((x) => x.id === 'w' && x.cause === 'betray'));
+    assert.ok(!out.deaths.some((x) => x.id === 'w' && x.cause === 'betray'), 'Doctor blocks the betray kill');
+    assert.notEqual(st.flags.betrayUsed?.ww ?? st.flags.betrayed?.ww, undefined,
+      'betray charge is still spent on a blocked valid attempt');
+    st.night = 3;
+    st.players.find((p) => p.id === 'w').alive = true;
+    out = resolveNight(st, { betray: { actor: 'ww', target: 'w' } });
+    assert.ok(!out.deaths.some((x) => x.id === 'w' && x.cause === 'betray'), 'blocked attempt still burns the once-per-game betray');
   });
-  it('witch save blocks maul; witch kill bypasses trapper but doctor blocks it', () => {
+  it('witch ward placed one night triggers on a later maul; curse kill is unblockable', () => {
     let st = { night: 1, players: [P('wt', 'witch'), P('w', 'wolf'), P('v', 'villager')], flags: {} };
-    let out = resolveNight(st, { witch: { actor: 'wt', mode: 'save', target: 'v' }, mauls: ['v'] });
-    assert.ok(!out.deaths.some((x) => x.id === 'v'));
+    resolveNight(st, { witch: { actor: 'wt', mode: 'ward', target: 'v' } });
+    assert.equal(st.flags.witchWards.wt, 'v', 'ward is stored for later nights');
+    assert.equal(st.flags.witchUsed.wt, undefined, 'placing a ward is free');
+    st.night = 2;
+    let out = resolveNight(st, { mauls: ['v'] });
+    assert.ok(!out.deaths.some((x) => x.id === 'v'), 'active ward saves its target from the maul');
+    assert.equal(st.flags.witchUsed.wt, 'ward', 'triggered ward consumes the charge');
+    assert.equal(st.flags.witchWards.wt, undefined, 'triggered ward is removed');
+    const wardEntries = (Array.isArray(out.results.witch) ? out.results.witch : [out.results.witch]).filter(Boolean);
+    assert.ok(wardEntries.some((e) => e.mode === 'ward' && e.targetId === 'v' && e.role === 'villager'), 'ward result carries the true role for the Witch DM');
 
     st = { night: 1, players: [P('wt', 'witch'), P('t', 'trapper'), P('x', 'villager')], flags: {} };
-    out = resolveNight(st, { witch: { actor: 'wt', mode: 'kill', target: 't' }, trapArmed: 't' });
-    assert.ok(out.deaths.some((x) => x.id === 't' && x.cause === 'witch-kill'));
+    out = resolveNight(st, { witch: { actor: 'wt', mode: 'curse', target: 't' }, trapArmed: 't' });
+    assert.ok(out.deaths.some((x) => x.id === 't' && x.cause === 'curse'), 'curse kill cause is curse and trap cannot stop it');
+    assert.equal(st.flags.witchUsed.wt, 'curse');
 
     st = { night: 1, players: [P('wt', 'witch'), P('d', 'doctor'), P('v', 'villager')], flags: {} };
-    out = resolveNight(st, { heals: { actor: 'd', target: 'v' }, witch: { actor: 'wt', mode: 'kill', target: 'v' } });
-    assert.ok(!out.deaths.some((x) => x.id === 'v'));
+    out = resolveNight(st, { heals: { actor: 'd', target: 'v' }, witch: { actor: 'wt', mode: 'curse', target: 'v' } });
+    assert.ok(out.deaths.some((x) => x.id === 'v' && x.cause === 'curse'), 'Doctor heal cannot stop a curse');
   });
   it('cub bonus: 2 targets next night only, then consumed', () => {
     const mk = (bonus) => ({ night: 2, players: [P('w1', 'wolf'), P('w2', 'wolf'), P('a', 'villager'), P('b', 'villager')], flags: { cubBonusArmed: bonus } });
@@ -323,32 +339,70 @@ describe('resolveNight 13-step order (§5.2)', () => {
     // victim died so silence is moot but recorded; forge applied to maul death
     assert.ok(out.forgedApplied.some((x) => x.target === 'v' && x.text === 'forged!'));
   });
-  it('white betray works only on every third night (3, 6, 9...), rejected elsewhere', () => {
-    const at = (night) => resolveNight(
-      { night, players: [P('ww', 'white-werewolf'), P('w', 'wolf'), P('v', 'villager')], flags: {} },
-      { betray: { actor: 'ww', target: 'w' } },
-    );
-    for (const n of [3, 6]) {
-      const out = at(n);
-      assert.ok(out.deaths.some((d) => d.id === 'w' && d.cause === 'betray'), `Night ${n} is a betray night`);
+  it('Traitor Wolf betray: refused Night 1, any night from Night 2 onward, once per game total', () => {
+    const mk = (night) => ({ night, players: [P('ww', 'white-werewolf'), P('w1', 'wolf'), P('w2', 'wolf'), P('v', 'villager')], flags: {} });
+    // Night 1 is refused outright.
+    let st = mk(1);
+    let out = resolveNight(st, { betray: { actor: 'ww', target: 'w1' } });
+    assert.ok(!out.deaths.some((d) => d.cause === 'betray'), 'no betray on Night 1');
+    assert.ok(out.audit.some((a) => /from Night 2/.test(a.detail)), 'audit states the Night 2 start');
+    // Any night >= 2 works (no every-third-night cadence).
+    for (const n of [2, 3, 4, 5]) {
+      const s2 = mk(n);
+      const o2 = resolveNight(s2, { betray: { actor: 'ww', target: 'w1' } });
+      assert.ok(o2.deaths.some((d) => d.id === 'w1' && d.cause === 'betray'), `Night ${n} betray lands`);
     }
-    for (const n of [2, 4, 5]) {
-      const out = at(n);
-      assert.ok(!out.deaths.some((d) => d.cause === 'betray'), `Night ${n} is not a betray night`);
-      assert.ok(out.audit.some((a) => a.step === 7 && /every third night/.test(a.detail)), 'audit explains the cadence');
-    }
-    // Night 0 guard: never a betray night.
-    assert.ok(!at(0).deaths.some((d) => d.cause === 'betray'));
-    assert.equal(isBetrayNight(0), false);
-    assert.equal(isBetrayNight(9), true);
+    // Once per game total: a second betray on a later night is refused.
+    st = mk(2);
+    out = resolveNight(st, { betray: { actor: 'ww', target: 'w1' } });
+    assert.ok(out.deaths.some((d) => d.id === 'w1' && d.cause === 'betray'));
+    st.night = 3;
+    out = resolveNight(st, { betray: { actor: 'ww', target: 'w2' } });
+    assert.ok(!out.deaths.some((d) => d.id === 'w2' && d.cause === 'betray'), 'second betray night is refused (once per game)');
+    // Target must be a living fellow wolf.
+    st = mk(2);
+    out = resolveNight(st, { betray: { actor: 'ww', target: 'v' } });
+    assert.ok(!out.deaths.some((d) => d.id === 'v' && d.cause === 'betray'), 'betray cannot target a non-wolf');
   });
-  it('white betray is optional: skipping it on a betray night still resolves the night', () => {
-    const st = { night: 3, players: [P('ww', 'white-werewolf'), P('w', 'wolf'), P('v', 'villager')], flags: {} };
+  it('Traitor Wolf betray is optional: skipping it from Night 2 still resolves the night', () => {
+    const st = { night: 2, players: [P('ww', 'white-werewolf'), P('w', 'wolf'), P('v', 'villager')], flags: {} };
     const out = resolveNight(st, { mauls: ['v'] });
     assert.ok(out.deaths.some((d) => d.id === 'v' && d.cause === 'maul'), 'pack maul still resolves');
-    assert.ok(!out.deaths.some((d) => d.cause === 'betray'), 'no betray happens unless the White submits it');
+    assert.ok(!out.deaths.some((d) => d.cause === 'betray'), 'no betray happens unless the Traitor submits it');
     assert.ok(st.players.find((p) => p.id === 'w').alive, 'the pack wolf survives');
-    assert.ok(out.audit.some((a) => a.step === 7 && a.event === 'lethal'), 'step 7 records no betray submitted');
+  });
+  it('Traitor Wolf detection: reads Wolf before betray, Not Wolf after; framed still reads Wolf', () => {
+    const players = () => [P('dt', 'detective'), P('s', 'seer'), P('ws', 'wolf-seer'), P('ww', 'white-werewolf'), P('w', 'wolf'), P('fr', 'wolf-shaman'), P('v', 'villager')];
+    const reads = { attaches: null };
+    let st = { night: 1, players: players(), flags: {} };
+    let out = resolveNight(st, {
+      investigates: { actor: 'dt', targets: ['ww', 'w', 'v'] },
+      inspects: { actor: 's', target: 'ww' },
+      sniffs: { actor: 'ws', target: 'ww' },
+    });
+    assert.equal(out.results.seer.ww, 'Wolf', 'before betrayal the Traitor reads Wolf to the Seer');
+    assert.equal(out.results.detective.ww, 'Yes', 'before betrayal the Traitor reads Wolf to the Detective');
+    assert.equal(out.results.wolfSeer.ww, 'white-werewolf', 'Wolf Seer always gets the exact internal role');
+    // Betray on Night 2, then read again on Night 3: detection has flipped.
+    st.night = 2;
+    out = resolveNight(st, { betray: { actor: 'ww', target: 'w' } });
+    assert.ok(out.deaths.some((d) => d.id === 'w' && d.cause === 'betray'));
+    st.night = 3;
+    out = resolveNight(st, {
+      investigates: { actor: 'dt', targets: ['ww', 'v', 's'] },
+      inspects: { actor: 's', target: 'ww' },
+      sniffs: { actor: 'ws', target: 'ww' },
+    });
+    assert.equal(out.results.seer.ww, 'Not Wolf', 'after betrayal the Traitor reads Not Wolf to the Seer');
+    assert.equal(out.results.detective.ww, 'No', 'after betrayal the Traitor reads Not Wolf to the Detective');
+    assert.equal(out.results.wolfSeer.ww, 'white-werewolf', 'Wolf Seer exact role is unchanged after betrayal');
+    // Framing forces a Wolf read even after betrayal.
+    st.night = 4;
+    out = resolveNight(st, {
+      frames: 'ww',
+      inspects: { actor: 's', target: 'ww' },
+    });
+    assert.equal(out.results.seer.ww, 'Wolf', 'a framed Traitor still reads Wolf after betrayal');
   });
   it('detective yes/no and wolf-seer exact role', () => {
     const st = { night: 1, players: [P('dt', 'detective'), P('ws', 'wolf-seer'), P('w', 'witch'), P('v', 'villager')], flags: {} };
@@ -369,16 +423,37 @@ describe('resolveNight 13-step order (§5.2)', () => {
 
 // ---------- §8.1 win priorities ----------
 describe('checkWin priority order (§8.1)', () => {
-  it('rule 1: tanner dying on night 3 wins instantly', () => {
+  it('rule 1: Insurance Fraudster hanged on the rolled night wins instantly', () => {
     const players = [P('t', 'tanner', false), P('w', 'wolf'), P('v', 'villager')];
-    const r = checkWin(players, { night: 3, deaths: [{ id: 't', role: 'tanner' }] });
+    const ctx = { night: 2, deaths: [{ id: 't', role: 'tanner', cause: 'hanging' }], tannerRolls: { t: 2 }, flags: { tannerRolls: { t: 2 } } };
+    const r = checkWin(players, ctx);
     assert.equal(r.over, true);
     assert.equal(r.winner, 'tanner');
+    assert.match(r.reason, /§8\.1 rule 1/);
   });
-  it('rule 1 does not fire on other nights', () => {
+  it('rule 1 does not fire on a night kill, a wrong-night hang, or when off', () => {
     const players = [P('t', 'tanner', false), P('w', 'wolf'), P('v', 'villager')];
-    const r = checkWin(players, { night: 2, deaths: [{ id: 't', role: 'tanner' }] });
-    assert.notEqual(r.winner, 'tanner');
+    const rolls = { tannerRolls: { t: 2 }, flags: { tannerRolls: { t: 2 } } };
+    const nightKill = checkWin(players, { night: 2, deaths: [{ id: 't', role: 'tanner', cause: 'maul' }], ...rolls });
+    assert.notEqual(nightKill.winner, 'tanner', 'night death on the rolled night never wins');
+    const wrongNight = checkWin(players, { night: 3, deaths: [{ id: 't', role: 'tanner', cause: 'hanging' }], ...rolls });
+    assert.notEqual(wrongNight.winner, 'tanner', 'hanging on the wrong night never wins');
+    const off = checkWin(players, { night: 2, tannerMode: 'off', deaths: [{ id: 't', role: 'tanner', cause: 'hanging' }], ...rolls });
+    assert.notEqual(off.winner, 'tanner', 'off disables the Insurance Fraudster win');
+  });
+  it('rule 1 shared modes (old and new labels) win on a rolled-night hang', () => {
+    const players = [P('t', 'tanner', false), P('w', 'wolf'), P('v', 'villager')];
+    const rolls = { tannerRolls: { t: 4 }, flags: { tannerRolls: { t: 4 } } };
+    for (const mode of ['shared', 'Shared Win on Night 3 Death', 'Shared Win on Rolled-Night Hang']) {
+      const r = checkWin(players, { night: 4, tannerMode: mode, deaths: [{ id: 't', role: 'tanner', cause: 'hanging' }], ...rolls });
+      assert.equal(r.winner, 'tanner', mode);
+    }
+  });
+  it('rule 3: Traitor Wolf wins alone once no other living wolves remain (regardless of villagers)', () => {
+    const players = [P('ww', 'white-werewolf'), P('v', 'villager'), P('v2', 'villager'), P('v3', 'villager')];
+    const r = checkWin(players, { night: 1, deaths: [] });
+    assert.equal(r.winner, 'white');
+    assert.equal(r.over, true);
   });
   it('rule 2: 0 alive is a draw (beats wolf parity)', () => {
     const players = [P('w', 'wolf', false), P('v', 'villager', false)];
@@ -386,7 +461,7 @@ describe('checkWin priority order (§8.1)', () => {
     assert.equal(r.winner, 'draw');
     assert.equal(r.over, true);
   });
-  it('rule 3: white alone wins solo', () => {
+  it('rule 3: Traitor Wolf alone wins solo', () => {
     const players = [P('ww', 'white-werewolf'), P('w', 'wolf', false), P('v', 'villager', false)];
     const r = checkWin(players, { night: 3, deaths: [] });
     assert.equal(r.winner, 'white');
@@ -411,19 +486,21 @@ describe('checkWin priority order (§8.1)', () => {
   it('rule 5: wolf parity wins; white excluded while alive', () => {
     let r = checkWin([P('w', 'wolf'), P('v', 'villager')], { night: 2, deaths: [] });
     assert.equal(r.winner, 'wolves');
-    // white alive + 1 pack vs 2 villagers: 1 parity-wolf < 2 -> no wolf win
+    // Traitor alive + 1 pack wolf vs 2 villagers: no wolf parity win while the Traitor lives.
     r = checkWin([P('w', 'wolf'), P('ww', 'white-werewolf'), P('v1', 'villager'), P('v2', 'villager')], { night: 2, deaths: [] });
-    assert.equal(r.over, false);
+    assert.equal(r.over, false, 'no wolf parity win while the Traitor Wolf is alive');
+    r = checkWin([P('w', 'wolf'), P('ww', 'white-werewolf'), P('v', 'villager')], { night: 2, deaths: [] });
+    assert.equal(r.over, false, 'even 1 wolf vs 1 villager is not a parity win while the Traitor lives');
   });
   it('no win mid-game', () => {
     const r = checkWin([P('w', 'wolf'), P('v1', 'villager'), P('v2', 'villager'), P('v3', 'villager')], { night: 1, deaths: [] });
     assert.equal(r.over, false);
     assert.equal(r.winner, null);
   });
-  it('resolver feeds tanner deaths into the night-3 win check', () => {
-    const st = { night: 3, players: [P('t', 'tanner'), P('w', 'wolf'), P('v', 'villager')], flags: {} };
+  it('resolver night kill of the Insurance Fraudster never triggers the hang win, even on the rolled night', () => {
+    const st = { night: 3, players: [P('t', 'tanner'), P('w', 'wolf'), P('v', 'villager')], flags: { tannerRolls: { t: 3 } } };
     const out = resolveNight(st, { mauls: ['t'] });
-    assert.equal(out.win.winner, 'tanner');
-    assert.equal(out.win.over, true);
+    assert.ok(out.deaths.some((d) => d.id === 't' && d.cause === 'maul'));
+    assert.notEqual(out.win.winner, 'tanner');
   });
 });

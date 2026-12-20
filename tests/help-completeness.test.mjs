@@ -113,7 +113,7 @@ test('the help compendium has no dead roles and every engine role resolves', () 
 
 test('every registered command has a help entry and no phantom command is claimed', () => {
   const registered = builderNames();
-  assert.equal(registered.length, 9, 'the command surface is 9 commands');
+  assert.equal(registered.length, 11, 'the command surface is 11 commands');
   assert.deepEqual(Object.keys(COMMAND_HELP).sort(), [...registered].sort());
   // COMMAND_ACCESS used to classify a /guess command that does not exist.
   assert.deepEqual(Object.keys(COMMAND_ACCESS).sort(), [...registered].sort());
@@ -163,7 +163,7 @@ test('general /help is a friendly how-to-play guide with every command listed', 
   // Player and admin commands live in separate groups.
   const playerBlock = text.slice(text.indexOf('**Player commands**'), text.indexOf('**Admin commands**'));
   const adminBlock = text.slice(text.indexOf('**Admin commands**'));
-  for (const name of ['help', 'myrole', 'act', 'rumor', 'lastwords']) {
+  for (const name of ['help', 'myrole', 'act', 'rumor', 'lastwords', 'taunt', 'predict']) {
     assert.ok(playerBlock.includes(`/${name}`), `/ ${name} belongs under player commands`);
   }
   for (const name of ['game', 'config', 'phase', 'close']) {
@@ -216,15 +216,33 @@ test('role cards quote the real cooldowns and per-game limits in plain words', (
     assert.ok(ROLE_CARDS[role].edgeNotes.includes('once per game'), `${role} must state its once-per-game limit in words`);
   }
   assert.ok(/trap/i.test(ROLE_CARDS['trapper'].edgeNotes), 'trapper card must describe the trap');
-  // White Werewolf betray is optional and every third night (3, 6, 9...).
-  assert.ok(ROLE_CARDS['white-werewolf'].syntax.includes('every third night'), 'white card must state the betray cadence');
-  assert.match(ROLE_CARDS['white-werewolf'].syntax, /optional/i, 'white card must say betray is optional');
-  assert.ok(ROLE_CARDS['white-werewolf'].edgeNotes.includes('every third night'));
-  assert.doesNotMatch(`${ROLE_CARDS['white-werewolf'].syntax} ${ROLE_CARDS['white-werewolf'].edgeNotes}`, /even-night|even night/i);
-  // The witch card and the builder agree on save/kill + a player target.
+  // Traitor Wolf betray (v2): optional, once per game from Night 2; wins alone
+  // when every other Wolf is dead; Seer/Detective see Wolf before, Not a Wolf after.
+  const white = ROLE_CARDS['white-werewolf'];
+  assert.ok(white.syntax.includes('once per game'), 'white card must state the once-per-game limit');
+  assert.ok(white.syntax.includes('Night 2'), 'white card must state betray starts on Night 2');
+  assert.match(white.syntax, /optional/i, 'white card must say betray is optional');
+  assert.doesNotMatch(`${white.syntax} ${white.edgeNotes}`, /every third night|3, 6, 9/i, 'old betray cadence must be gone');
+  assert.match(white.edgeNotes, /every other Wolf is dead/i, 'white card must state the solo win');
+  assert.match(white.win, /every other Wolf is dead/i, 'white win text must state the solo win');
+  assert.match(white.win, /cannot win|pack cannot win/i, 'pack cannot win while Traitor lives');
+  assert.match(white.edgeNotes, /before.*betray.*Not a Wolf|Not a Wolf after/i, 'white card must state detection change');
+  assert.match(ROLE_CARDS.seer.edgeNotes, /Traitor Wolf reads Wolf before betrayal and Not a Wolf after/i, 'seer card must state Traitor detection');
+  assert.match(ROLE_CARDS.detective.edgeNotes, /Traitor Wolf counts as a Wolf before betrayal and Not a Wolf after/i, 'detective card must state Traitor detection');
+  assert.doesNotMatch(`${white.syntax} ${white.edgeNotes}`, /even-night|even night/i);
+  // The witch card and the builder agree on ward/curse + a player target.
   assert.ok(ROLE_CARDS['witch'].syntax.includes('/act ability:witch'));
-  assert.ok(ROLE_CARDS['witch'].syntax.includes('save'));
-  assert.ok(ROLE_CARDS['witch'].syntax.includes('kill'));
+  assert.ok(ROLE_CARDS['witch'].syntax.includes('mode:ward|curse'));
+  assert.ok(ROLE_CARDS['witch'].syntax.includes('player:<name>'));
+  assert.match(`${ROLE_CARDS['witch'].syntax} ${ROLE_CARDS['witch'].edgeNotes}`, /unblockable/i);
+  assert.match(ROLE_CARDS['witch'].edgeNotes, /Unknown \(hidden by a curse\)/);
+  assert.match(ROLE_CARDS['witch'].edgeNotes, /never on yourself/i);
+  assert.doesNotMatch(`${ROLE_CARDS['witch'].syntax} ${ROLE_CARDS['witch'].edgeNotes}`, /\bpotion\b|mode:save|mode:kill/i);
+  // Insurance Fraudster (id tanner): hanging-only win on the rolled-night Day.
+  assert.match(`${ROLE_CARDS['tanner'].win} ${ROLE_CARDS['tanner'].syntax} ${ROLE_CARDS['tanner'].edgeNotes}`, /1d4/);
+  assert.match(`${ROLE_CARDS['tanner'].win} ${ROLE_CARDS['tanner'].edgeNotes}`, /hang/i);
+  assert.doesNotMatch(`${ROLE_CARDS['tanner'].win} ${ROLE_CARDS['tanner'].syntax} ${ROLE_CARDS['tanner'].edgeNotes}`, /Night 3/);
+
 });
 
 test('the /help card renderer is identical on the interaction and manager paths', () => {

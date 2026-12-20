@@ -18,6 +18,11 @@ Discord roles, and resolve night actions deterministically.
 - **Optional AI narration**: a Gemini/Gemma model waterfall with a static
   template fallback. Without `GEMINI_API_KEY` every phase still resolves, just
   without generated prose.
+- **Monster Hunter and Martyr**: a Monster Hunter who reads as a Wolf to
+  investigations, taunts the pack anonymously, and can call the hounds down on
+  a predicted Wolf; a Martyr who redirects one pack maul onto themselves.
+- **Rumor confirmation**: one rumor per day by default, with a confirmation
+  prompt before a rumor is posted.
 - **Interactive controls**: slash commands, role panels, buttons, polls, and
   admin setup menus.
 - **SQLite persistence**: uses Node's built-in `node:sqlite` (WAL mode); no
@@ -70,11 +75,13 @@ the one-time Discord-side permissions setup.
 ## Slash commands
 
 `/game` (admin), `/config` (admin), `/phase` (admin), `/close` (admin),
-`/act`, `/rumor`, `/lastwords`, `/myrole`, `/help` (public).
+`/act`, `/rumor`, `/lastwords`, `/myrole`, `/help`, `/taunt`, `/predict` (public).
 
 Role abilities are reached through `/act ability:<name>`. Autocomplete only
 offers abilities the caller's current role can use in the current phase.
-Bare `/act` or `/myrole` opens the interactive role panel.
+`/predict` is also available as a top-level Monster Hunter command, and
+`/taunt` is a Monster Hunter-only command. Bare `/act` or `/myrole` opens the
+interactive role panel.
 
 ## Project layout
 

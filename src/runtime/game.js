@@ -41,7 +41,7 @@ import {
 import { resolveNight } from '../engine/resolver.js';
 import { checkWin } from '../engine/wincheck.js';
 import { autoBalance, validateSetup, apprenticeMentorOf } from '../engine/autobalance.js';
-import { ROLES, getRole, isPackKiller, hasDenAccess, isBetrayNight, canAlphaInfectTarget } from '../engine/roles.js';
+import { ROLES, getRole, isPackKiller, hasDenAccess, canAlphaInfectTarget } from '../engine/roles.js';
 import { buildHangingPoll, resolveHangingPoll, applyEclipse, KILL_NO_ONE_ID, KILL_NO_ONE_LABEL } from '../discord/polls.js';
 import { generateSummary, renderStaticTemplate, redactForAI, plainDisplayName, safeTheme } from '../ai/narrator.js';
 import { ALIVE_ROLE, DEAD_ROLE, stripAlive_addDead } from '../discord/permissions.js';
@@ -80,6 +80,9 @@ const NARRATE_ECHO_PATTERNS = [
 
 /** Hard ceiling for posted narration; longer output falls back to the template. */
 export const NARRATION_MAX_CHARS = 1500;
+
+/** Public role label for a curse death: the true role is hidden from everyone but the Witch. */
+export const CURSE_HIDDEN_ROLE_LABEL = 'Unknown (hidden by a curse)';
 
 export function sanitizeNarration(raw) {
   const text = String(raw ?? '').replace(/\r\n?/g, '\n').trim();
@@ -172,16 +175,18 @@ export const ABILITIES = Object.freeze({
   silence: { roles: ['silencer-wolf'], phase: 'night', target: 'player', cooldownNights: 3 },
   forge: { roles: ['forger-wolf'], phase: 'night', target: 'player', maxPerGame: 2 },
   eclipse: { roles: ['shadow-wolf'], phase: 'day', target: 'none', oncePerGame: true },
-  betray: { roles: ['white-werewolf'], phase: 'night', target: 'player', everyNights: 3 },
+  betray: { roles: ['white-werewolf'], phase: 'night', target: 'player', oncePerGame: true },
   inspect: { roles: ['seer'], phase: 'night', target: 'player' },
   investigate: { roles: ['detective'], phase: 'night', target: 'three' },
   heal: { roles: ['doctor', 'jesus'], phase: 'night', target: 'player' },
-  witch: { roles: ['witch'], phase: 'night', target: 'player', oncePerGame: true },
+  witch: { roles: ['witch'], phase: 'night', target: 'player' },
   trap: { roles: ['trapper'], phase: 'night', target: 'none', configKey: 'trapperCharges' },
   revive: { roles: ['shaman'], phase: 'night', target: 'dead', oncePerGame: true },
   assassinate: { roles: ['assassin'], phase: 'any', target: 'player', oncePerGame: true },
   // §4.3: douse may be chosen at any time while alive (day or night).
   douse: { roles: ['arsonist'], phase: 'night', allowDay: true, target: 'player' },
+  predict: { roles: ['monster-hunter'], phase: 'night', target: 'player' },
+  martyr: { roles: ['martyr'], phase: 'night', target: 'none', oncePerGame: true },
 });
 
 /** Short human one-liner per ability, for the /act autocomplete (<= 60 chars). */
@@ -194,15 +199,17 @@ export const ABILITY_BLURB = Object.freeze({
   silence: 'Mute a player in the village tomorrow',
   forge: 'Rewrite a dead player\'s revealed role',
   eclipse: 'Double wolf votes in today\'s hanging',
-  betray: 'Kill a fellow Wolf on every third night',
+  betray: 'Kill a fellow Wolf once per game, from Night 2',
   inspect: 'Learn whether a player is a Wolf',
   investigate: 'Check three players for a Wolf',
   heal: 'Protect a player from tonight\'s kill',
-  witch: 'Save the doomed player or kill another',
+  witch: 'Ward free, or curse once (unblockable)',
   trap: 'Arm your trap on yourself tonight',
   revive: 'Bring a dead player back at morning',
   assassinate: 'Kill a player instantly, any phase',
   douse: 'Douse a player to die with you',
+  predict: 'Predict who the pack will maul tonight',
+  martyr: 'Take the killing blow meant for someone else (1/game)',
 });
 
 /** Short player-facing names for abilities (never raw ids) in refusal copy. */
@@ -219,11 +226,13 @@ const ABILITY_REFUSAL_NAME = Object.freeze({
   inspect: 'inspection',
   investigate: 'investigation',
   heal: 'healing',
-  witch: 'potion',
+  witch: 'witch power',
   trap: 'trapping',
   revive: 'revival',
   assassinate: 'assassination',
   douse: 'dousing',
+  predict: 'prediction',
+  martyr: 'sacrifice',
 });
 
 // Wrong-phase refusals in plain English with a little village flavour.
@@ -235,13 +244,15 @@ const NIGHT_ONLY_REFUSAL = Object.freeze({
   haunt: 'The nightmare only walks at night — wait for nightfall to haunt someone.',
   silence: 'The silencer steals voices at night — wait for nightfall to silence someone.',
   forge: 'Forging a reveal is night work — wait for nightfall.',
-  betray: 'The White Werewolf strikes in the dark — wait for nightfall.',
+  betray: 'The Traitor Wolf strikes in the dark — wait for nightfall.',
   inspect: 'Your vision only clears at night — wait for nightfall to inspect someone.',
   investigate: 'Answers only come after dark — wait for nightfall to investigate three players.',
   heal: 'Your vigil is a night watch — wait for nightfall to guard someone.',
-  witch: "The witch's potions only work at night — wait for nightfall.",
+  witch: "The witch's ward and curse only work at night - wait for nightfall.",
   trap: 'The trap can only be armed at night — wait for nightfall.',
   revive: 'The dead return at night — wait for nightfall to revive someone.',
+  predict: 'Predicting is night work — wait for nightfall to pick a name.',
+  martyr: 'The sacrifice must be offered at night — wait for nightfall.',
 });
 const DAY_ONLY_REFUSAL = Object.freeze({
   eclipse: "The eclipse can only be called by daylight — wait for the day's vote.",
@@ -332,7 +343,7 @@ export function engineConfigFromBoard(board) {
   const t = board.roleTweaks ?? {};
   return {
     drunkAwakenNight: t.drunkAwakenNight ?? 3,
-    tannerMode: t.tannerMode === 'Shared Win on Night 3 Death' ? 'shared' : 'instant',
+    tannerMode: (t.tannerMode === 'Shared Win on Night 3 Death' || t.tannerMode === 'Shared Win on Rolled-Night Hang') ? 'shared' : 'instant',
     doctorRepeatHeal: Boolean(t.doctorRepeat),
     trapperCharges: t.trapperCharges ?? 1,
     // §3.1/§8.2 default is REVOKE the lodge; Double-Agent Mode is opt-in.
@@ -1042,7 +1053,15 @@ export class GameManager {
     // recorded in a previous game can never be read out for a fresh death.
     for (const id of playerIds) clearLastWords(id);
     this.store.updateSettings(gameId, { lastWordsBy: {} });
-    this._patchFlags(guildId, { jesusPending: {}, jesusResurrected: {} });
+    const tannerRolls = {};
+    for (const [uid, rid] of Object.entries(rolesByUser)) {
+      if (String(rid).split(':')[0] === 'tanner') {
+        const r = Number(this.rng());
+        const clamped = Number.isFinite(r) ? Math.min(0.999999, Math.max(0, r)) : 0;
+        tannerRolls[String(uid)] = 1 + Math.floor(clamped * 4);
+      }
+    }
+    this._patchFlags(guildId, { jesusPending: {}, jesusResurrected: {}, tannerRolls, witchUsed: {}, witchWards: {}, betrayUsed: {}, hunterStreak: {}, martyrUsed: {} });
     playerIds.forEach((userId) => {
       const roleId = rolesByUser[userId];
       this.store.setRole(gameId, userId, roleId);
@@ -1059,7 +1078,7 @@ export class GameManager {
     for (const p of playerIds) {
       const roleId = rolesByUser[p];
       const delivered = await Promise.resolve(
-        this.io.dm(p, { content: this._roleCard(roleId, rolesByUser, game.settings, this.clock()) }),
+        this.io.dm(p, { content: this._roleCard(roleId, rolesByUser, this._game(guildId)?.settings ?? game.settings, this.clock(), p) }),
       ).catch(() => false);
       if (!delivered) dmFailures.push(p);
     }
@@ -1163,7 +1182,7 @@ export class GameManager {
     return { ok: true, targets: out };
   }
 
-  _roleCard(roleId, rolesByUser, settings = {}, nowMs = null) {
+  _roleCard(roleId, rolesByUser, settings = {}, nowMs = null, userId = null) {
     const base = String(roleId).split(':')[0];
     const role = getRole(base);
     const brief = roleBrief(base);
@@ -1186,6 +1205,15 @@ export class GameManager {
         : '**Your move:** no night action - make your case in the daily ballot.',
     );
     if (brief.command) lines.push('-# No member list to pick from? Type `player:<name>` instead of choosing.');
+    if (base === 'tanner') {
+      let uid = userId;
+      if (uid == null) {
+        const tanners = Object.entries(rolesByUser ?? {}).filter(([, r]) => String(r).split(':')[0] === 'tanner');
+        if (tanners.length === 1) uid = tanners[0][0];
+      }
+      const roll = uid != null ? settings?.flags?.tannerRolls?.[String(uid)] : null;
+      if (roll != null) lines.push('', `**Your night: ${roll}.** You win only if the village hangs you on the Day after Night ${roll}.`);
+    }
     lines.push('', howToPlay(settings, nowMs ?? this.clock()));
     return lines.join('\n');
   }
@@ -1230,10 +1258,11 @@ export class GameManager {
     const gameId = this.gameIdFor(guildId);
     const runNight = this._run(game).night ?? 1;
     const night = spec.allowDay === true && game.phase === 'day' ? runNight + 1 : runNight;
-    if (spec.everyNights && !isBetrayNight(night)) {
-      const next = Math.ceil((night + 1) / spec.everyNights) * spec.everyNights;
-      return `The betraying strike only works on the third night (Nights 3, 6, 9...). Tonight is night ${night}. The next betray night is Night ${next}.`;
+    if (ability === 'betray') {
+      if (night < 2) return 'The betrayal can only strike from Night 2 onward.';
+      if (flags.betrayUsed?.[String(userId)]) return 'Your betrayal is already spent — the Traitor Wolf can betray only once per game.';
     }
+    if (ability === 'witch' && flags.witchUsed?.[String(userId)]) return 'Your single Witch charge is already spent.';
     if (spec.cooldownNights) {
       const last = flags.lastUse?.[`${ability}:${userId}`];
       if (last && night !== last && night - last < spec.cooldownNights) {
@@ -1331,6 +1360,16 @@ export class GameManager {
     if (ability === 'silence' && me.silencedUntil) {
       return { ok: false, content: 'Your voice is still bound by the silencer.' };
     }
+    let witchMode = null;
+    if (ability === 'witch') {
+      witchMode = String(mode ?? '').trim().toLowerCase();
+      if (flags.witchUsed?.[String(actorId)]) return { ok: false, content: 'Your single Witch charge is already spent.' };
+      if (witchMode !== 'ward' && witchMode !== 'curse') return { ok: false, content: 'Witch: choose mode:ward to place or move a free ward, or mode:curse to spend your one charge on an unblockable curse.' };
+    }
+    if (ability === 'betray') {
+      if (night < 2) return { ok: false, content: 'The betrayal can only strike from Night 2 onward.' };
+      if (flags.betrayUsed?.[String(actorId)]) return { ok: false, content: 'Your betrayal is already spent — the Traitor Wolf can betray only once per game.' };
+    }
     if (ability === 'forge' && !String(text ?? '').trim()) {
       return {
         ok: false,
@@ -1355,10 +1394,6 @@ export class GameManager {
     const pending = this.store.getAction?.(gameId, night, ability, actorId) ?? null;
     if (limit != null && !pending && (counts[`${ability}:${actorId}`] ?? 0) >= limit) {
       return { ok: false, content: `Your ${ABILITY_NOUN(ability)} has no uses left this game (${limit} per game).` };
-    }
-    if (spec.everyNights && !isBetrayNight(night)) {
-      const next = Math.ceil((night + 1) / spec.everyNights) * spec.everyNights;
-      return { ok: false, content: `The betraying strike only works on the third night (Nights 3, 6, 9...). Tonight is night ${night}. The next betray night is Night ${next}.` };
     }
     // Typed targets (`player:Bob`) are resolved here, not in the router: only
     // the runtime knows which players are in this game, and a DM has no member
@@ -1390,6 +1425,12 @@ export class GameManager {
         if (t === actorId && !allowsSelfTarget(ability)) return { ok: false, content: "You can't target yourself — pick someone else." };
         if ((spec.target === 'player' || spec.target === 'three') && !tp.alive) return { ok: false, content: `<@${t}> is dead — choose someone among the living.` };
         if (spec.target === 'dead' && tp.alive) return { ok: false, content: `<@${t}> is still alive — the revival rite only reaches the dead.` };
+        if (ability === 'betray') {
+          const tr = String(tp.role ?? '').split(':')[0];
+          if (!hasDenAccess(tp.role) || tr === 'white-werewolf') {
+            return { ok: false, content: `<@${t}> is not a fellow pack Wolf — the Traitor Wolf can only betray a fellow wolf.` };
+          }
+        }
         if (ability === 'infect' && !canAlphaInfectTarget(tp.role)) {
           const tr = String(tp.role ?? '').split(':')[0];
           return {
@@ -1416,7 +1457,7 @@ export class GameManager {
 
     // §4.1 Wolf Cub: the resolver reads payload.second for the bonus maul.
     const maulNoKill = ability === 'maul' && targets.length === 1 && String(targets[0]) === KILL_NO_ONE_ID;
-    const payload = { mode, text, targets, second: maulNoKill ? null : (targets[1] ?? null) };
+    const payload = { mode: witchMode ?? mode, text, targets, second: maulNoKill ? null : (targets[1] ?? null) };
     const res = this.store.submitAction(gameId, night, ability, actorId, targets[0] ?? null, payload);
     if (!res.ok && res.reason === 'locked') {
       return { ok: false, content: 'Your action is locked in for dawn — the lockout window has closed.' };
@@ -1459,11 +1500,16 @@ export class GameManager {
       haunt: `${t0} is haunted - whatever they tried tonight does nothing.`,
       silence: `${t0} is silenced and cannot speak tomorrow.`,
       forge: `${t0} will be revealed as the role you wrote, if they die.`,
-      betray: `You have marked ${t0}. On this betray night (every third night: 3, 6, 9...) your betray kills a wolf; the next betray night is Night ${night + 3}.`,
+      betray: `You have marked ${t0}. Your betrayal charge is spent — if they are protected tonight, the strike fails but the charge is gone.`,
       revive: `${t0} will return at the next morning.`,
       trap: 'Your trap is armed. Whoever attacks you tonight dies instead.',
       assassinate: `You have struck ${t0}. You are now a plain villager.`,
       douse: `${t0} is doused - they go down with you.`,
+      witch: witchMode === 'curse'
+        ? `Your curse is cast on ${t0} — no heal, ward or trap can stop it, and their role stays hidden. Your one charge is spent.`
+        : `You have warded ${t0} — free to place or move on a later night. If the ward saves them, your charge is spent and you will learn their true role at dawn.`,
+      predict: 'Your prediction is sealed. You will learn privately at dawn whether the pack took the bait.',
+      martyr: "You will take the pack's maul tonight. Your one charge is spent.",
       eclipse: "The wolves' votes count double in this day's hanging.",
     }[ability] ?? `\`/act ability:${ability}\` recorded against ${tAll}.`;
     return { ok: true, content: `${confirm}${res.overwritten ? ' _(replaced your earlier choice)_' : ''}` };
@@ -1503,9 +1549,14 @@ export class GameManager {
     if (!actions.length) {
       lines.push('No vote yet. Use `/maul target:<player>` or the action panel.');
     } else {
-      for (const a of [...actions].sort((x, y) => String(x.actorId).localeCompare(String(y.actorId)))) {
+      const sortedActions = [...actions].sort((x, y) => String(x.actorId).localeCompare(String(y.actorId)));
+      for (const a of sortedActions.filter((x) => x.type === 'infect')) {
         const picked = (a.payload?.targets ?? []).map(nameOf).join(' + ') || 'nobody';
-        lines.push(`• ${nameOf(a.actorId)} ${a.type === 'infect' ? 'infects' : '->'} ${picked}`);
+        lines.push(`**Infection — Alpha Wolf ability:** ${nameOf(a.actorId)} infects ${picked} - at dawn they turn, not die.`);
+      }
+      for (const a of sortedActions.filter((x) => x.type === 'maul')) {
+        const picked = (a.payload?.targets ?? []).map(nameOf).join(' + ') || 'nobody';
+        lines.push(`• ${nameOf(a.actorId)} -> ${picked}`);
       }
       const tally = new Map();
       for (const a of actions.filter((x) => x.type === 'maul')) {
@@ -1604,6 +1655,7 @@ export class GameManager {
 
     const witch = this._players(guildId).find((p) => p.alive && String(p.role).split(':')[0] === 'witch');
     if (!witch) return;
+    if (game.settings.flags?.witchUsed?.[String(witch.userId)]) return; // charge spent: no ping
 
     if (atLockout) this.store.lockMaulAtDawn(gameId, night);
     if (!consensus.victimId || String(consensus.victimId) === KILL_NO_ONE_ID) return;
@@ -1689,7 +1741,13 @@ export class GameManager {
       if (prev.role !== p.role) this.store.setRole(gameId, p.id, p.role);
       if (prev.alive !== p.alive) this.store.setAlive(gameId, p.id, p.alive);
     }
-    if (state.flags) this.store.updateSettings(gameId, { flags: { ...state.flags, counts: game.settings.flags?.counts ?? {}, lastUse: game.settings.flags?.lastUse ?? {} } });
+    if (state.flags) {
+      const refundedCounts = { ...(game.settings.flags?.counts ?? {}) };
+      for (const f of out.results?.infectionFailed ?? []) {
+        if (f?.alphaId != null) delete refundedCounts[`infect:${f.alphaId}`];
+      }
+      this.store.updateSettings(gameId, { flags: { ...state.flags, counts: refundedCounts, lastUse: game.settings.flags?.lastUse ?? {} } });
+    }
 
     await this._applyConversions(guildId, out.conversions ?? []);
     await this._applyDeaths(guildId, out.deaths, { cause: 'night', forged: out.forgedApplied ?? [] });
@@ -1705,7 +1763,7 @@ export class GameManager {
 
     const win = (out.win?.over && !risen.length) ? out.win : checkWin(
       this._players(guildId).map((p) => ({ id: p.userId, role: String(p.role).split(':')[0], alive: p.alive })),
-      { night, deaths: out.deaths },
+      { night, deaths: out.deaths, tannerMode: state.config?.tannerMode ?? game.settings.config?.tannerMode ?? 'instant', tannerRolls: state.flags?.tannerRolls ?? game.settings.flags?.tannerRolls ?? {} },
     );
 
     const deathIds = out.deaths.map((d) => d.id);
@@ -1757,6 +1815,7 @@ export class GameManager {
     // §4.2/§5.2 step 8: the resolver computes Seer/Detective/Wolf Seer answers
     // and, until now, nothing delivered them.
     await this._deliverResults(guildId, out);
+    await this._deliverHunterMartyr(guildId, out);
 
     // The night's actions are consumed: leaving the rows behind kept stale
     // maul/infect locks alive into the day (round-6 probe A: pendingAfterDawn 12).
@@ -1933,9 +1992,14 @@ export class GameManager {
    */
   _deathReveal(guildId, d, forged = []) {
     const dead = this._player(guildId, d.id);
-    const forge = forged.find((f) => String(f.target) === String(d.id)) ?? null;
-    const roleLabel = ROLE_LABEL(String(d.role ?? dead?.role ?? '').split(':')[0]);
-    const mangled = forge?.mode === 'mangle' || forge?.mode === 'Mangle Role Reveal';
+    const baseRole = String(d.role ?? dead?.role ?? '').split(':')[0];
+    const isCurse = d.cause === 'curse';
+    const rawForge = forged.find((f) => String(f.target) === String(d.id)) ?? null;
+    const forge = isCurse ? null : rawForge; // a curse ignores a forge: the role stays hidden
+    const mangled = !isCurse && (forge?.mode === 'mangle' || forge?.mode === 'Mangle Role Reveal');
+    const roleLabel = isCurse
+      ? CURSE_HIDDEN_ROLE_LABEL
+      : (baseRole === 'jesus' && !mangled ? ROLE_LABEL('villager') : ROLE_LABEL(baseRole));
     const customWords = this._game(guildId)?.settings?.lastWordsBy?.[String(d.id)] ?? getLastWords(d.id);
     const msg = resolveDeathMessage(
       {
@@ -2066,6 +2130,7 @@ export class GameManager {
       night: this._run(game).night ?? 1,
       config: settings.config ?? {},
       flags: { ...(settings.flags ?? {}) },
+      rng: this.rng,
     };
   }
 
@@ -2083,7 +2148,7 @@ export class GameManager {
     if (consensus.consensus && game.settings.flags?.cubBonusArmed && cubSecond[0]) mauls.push(cubSecond[0]);
 
     const infect = by('infect')[0];
-    const witch = by('witch')[0];
+    const witches = by('witch');
     const forge = by('forge')[0];
     return {
       mauls,
@@ -2094,13 +2159,18 @@ export class GameManager {
       inspects: pairs('inspect'),
       investigates: by('investigate').map((a) => ({ actor: a.actorId, targets: a.payload?.targets ?? [] })),
       heals: pairs('heal'),
-      witch: witch ? { actor: witch.actorId, mode: witch.payload?.mode ?? 'save', target: witch.targetId ?? null } : null,
+      witch: witches.map((x) => {
+        const rawMode = String(x.payload?.mode ?? '').trim().toLowerCase();
+        return { actor: x.actorId, mode: rawMode === 'curse' ? 'curse' : 'ward', target: x.targetId ?? null };
+      }),
       trapArmed: by('trap')[0]?.actorId ?? null,
       revives: pairs('revive'),
       betray: pairs('betray'),
       douseUpdates: pairs('douse'),
       forges: forge ? [{ actor: forge.actorId, target: forge.targetId, text: forge.payload?.text ?? '', mode: forge.payload?.mode }] : [],
       silences: by('silence').map((a) => ({ actor: a.actorId, target: a.targetId })),
+      predictions: idList('predict').length || by('predict').length ? by('predict').map((a) => ({ actor: a.actorId, target: a.targetId })) : [],
+      martyrs: by('martyr').map((a) => a.actorId),
     };
   }
 
@@ -2623,8 +2693,9 @@ export class GameManager {
       // night narration is only needed (and only started) if play goes on.
       win = checkWin(aliveSnapshot(), {
         night,
-        deaths: [{ id: result.hangedId, role: roleId }],
+        deaths: [{ id: result.hangedId, role: roleId, cause: 'hanging' }],
         tannerMode,
+        tannerRolls: game.settings.flags?.tannerRolls ?? {},
       });
 
       let names = {};
@@ -2677,7 +2748,7 @@ export class GameManager {
         allowedMentions: this._pingAllowed('alive'),
       }) && announced;
     } else {
-      win = checkWin(aliveSnapshot(), { night, deaths: [], tannerMode });
+      win = checkWin(aliveSnapshot(), { night, deaths: [], tannerMode, tannerRolls: game.settings.flags?.tannerRolls ?? {} });
       let noHangingPending = null;
       if (!win?.over) {
         nightPending = this._narrate({ kind: 'night', night: nextNight }, guildId).catch(() => '');
@@ -2799,6 +2870,20 @@ export class GameManager {
         }
       } catch (err) {
         this.log.warn?.(`[runtime] result delivery failed for ${a.actorId}: ${err?.message ?? err}`);
+      }
+    }
+    // Witch curse/ward outcomes: the Witch alone learns the true role (even
+    // when it is hidden publicly by a curse, and even if the Witch died).
+    for (const wr of out.results?.witch ?? []) {
+      try {
+        const label = ROLE_LABEL(String(wr.role ?? 'villager').split(':')[0]);
+        await this.io.dm(wr.actorId, {
+          content: wr.mode === 'curse'
+            ? `☠️ **Your curse struck <@${wr.targetId}>.** Their role was **${label}**.`
+            : `🛡️ **Your ward saved <@${wr.targetId}>.** Their role was **${label}**. Your charge is spent.`,
+        });
+      } catch (err) {
+        this.log.warn?.(`[runtime] witch result delivery failed for ${wr.actorId}: ${err?.message ?? err}`);
       }
     }
   }
@@ -2928,7 +3013,7 @@ export class GameManager {
 
     const win = checkWin(
       this._players(guildId).map((p) => ({ id: p.userId, role: String(p.role).split(':')[0], alive: p.alive })),
-      { night, deaths: [{ id: targetId }] },
+      { night, deaths: [{ id: targetId, role: String(target?.role ?? '').split(':')[0], cause: 'assassinate' }], tannerMode: g.settings.config?.tannerMode ?? 'instant', tannerRolls: g.settings.flags?.tannerRolls ?? {} },
     );
     if (win.over) await this._endGame(guildId, win);
     return { ok: true, content: `You assassinated <@${targetId}>. You are now a Villager.` };
@@ -2956,21 +3041,91 @@ export class GameManager {
     return { ok: true, content: 'Eclipse invoked: the ballot is now anonymous and every living Wolf counts double.' };
   }
 
-  /** §6 rumor — public post, pings stripped, author audited to admins only. */
-  async rumor({ guildId, actorId, text }) {
+  /** Monster Hunter / Martyr dawn delivery: trail DMs + wolf-den posts + spare DMs. */
+  async _deliverHunterMartyr(guildId, out) {
+    const R = out?.results ?? {};
+    const MAXC = 2000;
+    const safeSend = async (content) => { try { await this.io.send('wolf-den', { content: String(content).slice(0, MAXC), allowedMentions: { parse: [] } }); } catch (e) { this.log?.warn?.(`[runtime] wolf-den post failed: ${e?.message ?? e}`); } };
+    for (const e of R.maulFoughtOff ?? []) { await safeSend('Your target fought off the kill.'); }
+    for (const f of R.infectionFailed ?? []) {
+      if (f?.reason === 'hunter-resisted') {
+        await safeSend('Your target fought off the infection \u2014 they cannot be turned.');
+        await safeSend("The Alpha's infection charge is restored.");
+      }
+    }
+    for (const ev of R.hunter ?? []) {
+      const hunter = this._player(guildId, ev.hunterId);
+      const aliveHunter = hunter && hunter.alive;
+      if (ev.hound) {
+        await safeSend('The Hunter has your trail. (2/2). The hounds are loose.');
+        if (aliveHunter) { try { await this.io.dm(ev.hunterId, { content: 'You have their trail. (2/2). The hounds are loose.' }); } catch (e) { this.log?.warn?.(`[runtime] hunter DM failed: ${e?.message ?? e}`); } }
+      } else if (ev.correct && ev.streak === 1) {
+        await safeSend('The Hunter has your trail. (1/2).');
+        if (aliveHunter) { try { await this.io.dm(ev.hunterId, { content: 'You have their trail. (1/2).' }); } catch (e) { this.log?.warn?.(`[runtime] hunter DM failed: ${e?.message ?? e}`); } }
+      } else if (!ev.correct) {
+        if (aliveHunter) { try { await this.io.dm(ev.hunterId, { content: 'The trail goes cold. (0/2).' }); } catch (e) { this.log?.warn?.(`[runtime] hunter DM failed: ${e?.message ?? e}`); } }
+      }
+    }
+    for (const m of R.martyrSaved ?? []) {
+      if (String(m.savedId) === String(m.martyrId)) continue;
+      try { await this.io.dm(m.savedId, { content: 'You were spared last night \u2014 the Martyr took the killing blow meant for you.' }); } catch (e) { this.log?.warn?.(`[runtime] martyr spare DM failed: ${e?.message ?? e}`); }
+    }
+  }
+
+  /** /taunt — living Monster Hunter only, day or night, unlimited, anonymous to the den. */
+  async taunt({ guildId, actorId, text }) {
+    const game = this._game(guildId);
+    if (!game || game.phase === 'lobby' || game.phase === 'ended') return { ok: false, content: 'No active game here — the taunt has nowhere to go.' };
+    const me = this._player(guildId, actorId);
+    if (!me || String(me.role ?? '').split(':')[0] !== 'monster-hunter') return { ok: false, content: 'Only the Monster Hunter can taunt the wolves.' };
+    if (!me.alive) return { ok: false, content: 'You are dead — the dead may not taunt.' };
+    if (game.phase !== 'day' && game.phase !== 'night') return { ok: false, content: 'No active game here — the taunt has nowhere to go.' };
+    let clean = String(text ?? '').replace(/<@[!&]?[0-9]+>/g, '').replace(/@everyone|@here/g, '').trim().slice(0, 2000);
+    clean = stripPings(clean);
+    if (!clean) return { ok: false, content: 'Your taunt cannot be empty.' };
+    const content = `**The Hunter:** ${clean}`.slice(0, 2000);
+    try {
+      const res = await this.io.send('wolf-den', { content, allowedMentions: { parse: [] } });
+      if (res === null) return { ok: false, content: 'Your taunt never reached the wolf den — the channel is unavailable.' };
+    } catch (e) {
+      this.log?.warn?.(`[runtime] taunt send failed: ${e?.message ?? e}`);
+      return { ok: false, content: 'Your taunt never reached the wolf den — the channel is unavailable.' };
+    }
+    return { ok: true, content: 'Your taunt has been delivered to the wolf den.' };
+  }
+
+  /** Shared §6 rumor eligibility: player/game checks + §3.1 board limits. */
+  _rumorEligibility(guildId, actorId) {
     const me = this._player(guildId, actorId);
     if (!me) return { ok: false, content: "You are not in this game — only this round's players may act." };
     // §3.1 rumor board + §6: the admin's limits are what the player is held to.
     const game = this._requireGame(guildId);
+    const cfg = game.settings.rumorCfg ?? {};
+    const sentToday = this._run(game).rumorsBy?.[actorId] ?? 0;
     const check = canSendRumor(
       {
         alive: me.alive,
         isSilenced: Boolean(me.silencedUntil),
-        rumorsSentToday: this._run(game).rumorsBy?.[actorId] ?? 0,
+        rumorsSentToday: sentToday,
       },
-      { ...(game.settings.rumorCfg ?? {}), phase: game.phase },
+      { ...cfg, phase: game.phase },
     );
     if (!check.ok) return { ok: false, content: rumorRejectionText(check.reason) };
+    const maxPerDay = cfg.maxPerDay ?? 1;
+    return { ok: true, remaining: Math.max(0, Number(maxPerDay) - Number(sentToday)), maxPerDay };
+  }
+
+  /** §6 rumor preview — eligibility + remaining quota, without posting. */
+  rumorPreview({ guildId, actorId, text } = {}) {
+    const check = this._rumorEligibility(guildId, actorId);
+    if (!check.ok) return { ok: false, content: check.content };
+    return { ok: true, remaining: check.remaining, maxPerDay: check.maxPerDay };
+  }
+
+  /** §6 rumor — public post, pings stripped, author audited to admins only. */
+  async rumor({ guildId, actorId, text }) {
+    const eligibility = this._rumorEligibility(guildId, actorId);
+    if (!eligibility.ok) return { ok: false, content: eligibility.content };
     const clean = sanitizePlayerText(text, 500);
     const posted = await this._safeSend('village-square', {
       content: `_A rumor spreads through the village…_\n>>> ${clean}`,
@@ -3073,7 +3228,7 @@ export class GameManager {
     const me = this._player(guildId, userId);
     if (!me?.role) return { ok: false, content: 'You have no role yet (the game has not started).' };
     const rolesByUser = this._rolesByUserId(guildId);
-    const content = this._roleCard(me.role, rolesByUser, game.settings, this.clock()) + (me.alive ? '' : '\n\n_You are dead._');
+    const content = this._roleCard(me.role, rolesByUser, game.settings, this.clock(), userId) + (me.alive ? '' : '\n\n_You are dead._');
 
     // TASK U1: attach the click-to-target action panel for this role. The card
     // text is untouched; the panel rides alongside it as payload components.
@@ -3099,10 +3254,11 @@ export class GameManager {
         : null;
       const spec = ability ? ABILITIES[ability] : null;
       const flags = game.settings.flags ?? {};
-      const chargesUsed = ability ? (flags.counts?.[`${ability}:${userId}`] ?? 0) : 0;
-      const limit = spec
+      let chargesUsed = ability ? (flags.counts?.[`${ability}:${userId}`] ?? 0) : 0;
+      let limit = spec
         ? (spec.oncePerGame ? 1 : spec.maxPerGame ?? (spec.configKey ? Number(game.settings.config?.[spec.configKey] ?? 1) : null))
         : null;
+      if (ability === 'witch') { limit = 1; chargesUsed = flags.witchUsed?.[String(userId)] ? 1 : 0; }
       const maxTargets = ability === 'maul' && flags.cubBonusArmed ? 2 : 1;
       panel = buildActionPanel({
         roleId,
@@ -3156,7 +3312,7 @@ export class GameManager {
     void plan;
     const win = checkWin(
       this._players(guildId).map((p) => ({ id: p.userId, role: String(p.role).split(':')[0], alive: p.alive })),
-      { night: this._run(game).night ?? 0, deaths: [] },
+      { night: this._run(game).night ?? 0, deaths: [], tannerMode: game.settings.config?.tannerMode ?? 'instant', tannerRolls: game.settings.flags?.tannerRolls ?? {} },
     );
     if (win.over) await this._endGame(guildId, win);
     return { ok: true };
@@ -3206,8 +3362,8 @@ export class GameManager {
       const banner = {
         village: '**The Village wins.** All wolves are dead.',
         wolves: '**The Wolves win.** The village has fallen.',
-        white: '**The White Werewolf wins alone.**',
-        tanner: '**The Tanner wins.** They got exactly what they wanted.',
+        white: '**The Traitor Wolf wins alone.**',
+        tanner: '**The Insurance Fraudster wins.** They got exactly what they wanted.',
         draw: '**The game ends in a draw.**',
       }[win.winner] ?? `**Game over** (${win.winner}).`;
       await announce({ content: `${banner}\n\n${win.reason ?? ''}` });

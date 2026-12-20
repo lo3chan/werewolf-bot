@@ -27,6 +27,8 @@ export const ABILITY_PANEL = Object.freeze({
   revive: 'target',
   assassinate: 'target',
   douse: 'target',
+  predict: 'target',
+  martyr: 'confirm',
 });
 
 export const PANEL_KINDS = Object.freeze(['target', 'targets3', 'witch', 'confirm', 'none']);
@@ -60,6 +62,8 @@ const ROLE_ABILITY = Object.freeze({
   shaman: 'revive',
   assassin: 'assassinate',
   arsonist: 'douse',
+  'monster-hunter': 'predict',
+  martyr: 'martyr',
 });
 
 export function abilityForRole(roleId) {
@@ -71,7 +75,7 @@ export function abilityForRole(roleId) {
  * Parse a component customId. Returns { ability, mode } or null.
  *   act:<ability>              target select (or the "Change it" reopen button)
  *   actgo:<ability>            confirm button (trap, eclipse)
- *   actmode:<ability>:<save|kill>  witch mode button
+ *   actmode:<ability>:<ward|curse>  witch mode button
  */
 export function parseActionComponent(customId) {
   const id = String(customId ?? '');
@@ -79,7 +83,7 @@ export function parseActionComponent(customId) {
   if (m) return { ability: m[1], mode: null };
   m = /^actgo:([a-z][a-z-]*)$/.exec(id);
   if (m) return { ability: m[1], mode: null };
-  m = /^actmode:([a-z][a-z-]*):(save|kill)$/.exec(id);
+  m = /^actmode:([a-z][a-z-]*):(ward|curse)$/.exec(id);
   if (m) return { ability: m[1], mode: m[2] };
   return null;
 }
@@ -93,20 +97,23 @@ const ABILITY_VERB = Object.freeze({
   silence: 'Choose who cannot speak tomorrow.',
   forge: 'Choose whose role reveal you will rewrite if they die.',
   eclipse: 'Confirm to make the wolves\' votes count double today.',
-  betray: 'Choose the wolf to strike tonight (betray nights are every third night: 3, 6, 9...).',
+  betray: 'Choose the wolf to strike (once per game, from Night 2).',
   inspect: 'Choose who to inspect (the answer arrives privately at dawn).',
   investigate: 'Pick exactly three living players to investigate.',
   heal: 'Choose who to guard tonight.',
-  witch: 'Choose Save tonight\'s victim or Poison someone, then pick the target.',
+  witch: 'Ward a player for free (move it any night) or spend your one charge on a curse, then pick the target.',
   trap: 'Arm your trap on yourself for tonight.',
   revive: 'Choose a dead player to bring back at the next morning.',
   assassinate: 'Choose your assassination target.',
   douse: 'Choose who to douse with fuel tonight.',
+  predict: 'Predict who the pack will maul tonight.',
+  martyr: 'Take the killing blow meant for someone else tonight (once per game).',
 });
 
 const CONFIRM_LABEL = Object.freeze({
   trap: 'Arm the trap',
   eclipse: 'Trigger the eclipse',
+  martyr: 'Take the blow',
 });
 
 // Short labels for the "switch ability" buttons when a role owns more than one
@@ -124,11 +131,13 @@ const ABILITY_SWITCH_LABEL = Object.freeze({
   inspect: 'Inspect a player',
   investigate: 'Investigate three',
   heal: 'Heal a player',
-  witch: 'Witch potions',
+  witch: 'Ward or curse',
   trap: 'Arm the trap',
   revive: 'Revive the dead',
   assassinate: 'Assassinate',
   douse: 'Douse a player',
+  predict: 'Predict the maul target',
+  martyr: 'Take the blow',
 });
 
 function candidateList(players, ability) {
@@ -290,17 +299,21 @@ export function buildActionPanel({
   }
 
   if (kind === 'witch') {
-    const activeMode = mode ?? pendingMode(pending) ?? 'save';
+    let activeMode = mode ?? pendingMode(pending) ?? 'ward';
+    if (activeMode === 'save') activeMode = 'ward';
+    if (activeMode === 'kill') activeMode = 'curse';
+    if (activeMode !== 'ward' && activeMode !== 'curse') activeMode = 'ward';
+    lines.push('One charge per game: placing or moving a ward is free; a triggered ward or a curse spends it. A curse cannot be blocked and hides the victim role publicly.');
     const buttons = withAlts([
       {
-        customId: 'actmode:witch:save',
-        label: "Save tonight's victim",
-        style: activeMode === 'save' ? 'Success' : 'Secondary',
+        customId: 'actmode:witch:ward',
+        label: 'Place / move ward',
+        style: activeMode === 'ward' ? 'Success' : 'Secondary',
       },
       {
-        customId: 'actmode:witch:kill',
-        label: 'Poison someone',
-        style: activeMode === 'kill' ? 'Danger' : 'Secondary',
+        customId: 'actmode:witch:curse',
+        label: 'Cast curse (spends charge)',
+        style: activeMode === 'curse' ? 'Danger' : 'Secondary',
       },
     ]);
     if (!candidates.length) {
@@ -312,7 +325,7 @@ export function buildActionPanel({
       buttons,
       select: {
         customId: 'act:witch',
-        placeholder: activeMode === 'kill' ? 'Target to poison' : "Target to save",
+        placeholder: activeMode === 'curse' ? 'Target to curse' : 'Target to ward',
         minValues: 1,
         maxValues: 1,
         options: selectOptions((id) => `${activeMode}:${id}`),

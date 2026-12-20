@@ -70,14 +70,27 @@ test('descriptions cover the key mechanics for representative roles', () => {
   assert.match(ROLE_DETAILS['silencer-wolf'], /every 3 nights/i);
   assert.match(ROLE_DETAILS['forger-wolf'], /Twice per game/i);
   assert.match(ROLE_DETAILS['alpha-wolf'], /Once per game/i);
-  assert.match(ROLE_DETAILS['white-werewolf'], /every third night/i);
-  assert.match(ROLE_DETAILS.witch, /one potion/i);
+  assert.match(ROLE_DETAILS['white-werewolf'], /Traitor Wolf/);
+  assert.match(ROLE_DETAILS['white-werewolf'], /once per game/i);
+  assert.match(ROLE_DETAILS['white-werewolf'], /Night 2/i);
+  assert.match(ROLE_DETAILS['white-werewolf'], /every other Wolf is dead/i);
+  assert.doesNotMatch(ROLE_DETAILS['white-werewolf'], /every third night|3, 6, 9/i);
+  assert.match(ROLE_DETAILS.witch, /one charge/i);
+  assert.match(ROLE_DETAILS.witch, /Ward/i);
+  assert.match(ROLE_DETAILS.witch, /Curse/i);
+  assert.match(ROLE_DETAILS.witch, /unblockable/i);
+  assert.doesNotMatch(ROLE_DETAILS.witch, /potion|save the pack/i);
+
   assert.match(ROLE_DETAILS.trapper, /Once per game/i);
   assert.match(ROLE_DETAILS.shaman, /Once per game/i);
   assert.match(ROLE_DETAILS.assassin, /Once per game/i);
   assert.match(ROLE_DETAILS.drunk, /Night 3/i);
   assert.match(ROLE_DETAILS.arsonist, /douse/i);
-  assert.match(ROLE_DETAILS.tanner, /Night 3/i);
+  assert.match(ROLE_DETAILS.tanner, /Insurance Fraudster/i);
+  assert.match(ROLE_DETAILS.tanner, /1d4/);
+  assert.match(ROLE_DETAILS.tanner, /hang/i);
+  assert.doesNotMatch(ROLE_DETAILS.tanner, /Night 3/i);
+
   assert.match(ROLE_DETAILS.villager, /no night action/i);
 });
 

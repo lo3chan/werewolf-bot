@@ -204,7 +204,8 @@ export function buildSystemPrompt(theme = 'Gothic Village', kind = null, phase =
   if (kind === 'wolf-den') {
     return [
       base,
-      'Write a short atmospheric scene from INSIDE the wolf pack\'s den as night falls — seen from the pack\'s hungry perspective: teeth, claws, the scent of sleeping villagers, whispered plans for the hunt (2-3 short sentences, at most 45 words).',
+      'Write a short atmospheric scene in third-person narrator voice, told by an outside narrator observing the wolves in their den as night falls — intimate, predatory, and conspiratorial, with the scent of the sleeping village beyond the trees (2-3 short sentences, at most 45 words).',
+      'NEVER write as one of the wolves and never speak in the pack\'s voice: do not use first-person pronouns ("we", "us", "our", "ours", "ourselves", "I", "me", "my", "mine", "myself") or contractions of them ("we\'re", "we\'ll", "I\'m"). Refer to the wolves only in the third person (the pack, they, the wolves).',
       'This is the private wolf-chat version and must feel clearly different from the public village night post: intimate, predatory, and conspiratorial rather than a calm description of the village.',
       'SPOILER RULES: Do NOT mention any player names, any roles, or who voted for whom; do not quote or invent wolf-chat messages.',
       PROMPT_FORMAT_TAIL,
@@ -263,8 +264,8 @@ const GAME_END_OUTCOMES = ['village', 'wolves', 'white', 'tanner', 'draw'];
 const GAME_END_LINES = new Map([
   ['village', 'The Village wins.'],
   ['wolves', 'The Wolves win.'],
-  ['white', 'The White Werewolf wins alone.'],
-  ['tanner', 'The Tanner wins.'],
+  ['white', 'The Traitor Wolf wins alone.'],
+  ['tanner', 'The Insurance Fraudster wins.'],
   ['draw', 'The game ends in a draw.'],
 ]);
 
@@ -477,7 +478,7 @@ export function renderStaticTemplate(redacted = {}, theme = 'Gothic Village') {
     if (kind === 'wolf-den') {
       const n = safeCount(ctx.night);
       const label = Number.isInteger(n) && n > 0 ? `Night ${n}` : 'Night';
-      return `${label} belongs to the pack. Claws flex in the dark, teeth flash, and the hunt slips out toward the sleeping village.`;
+      return `${label} finds the pack gathered in the dark. Teeth flash, claws flex against the cold earth, and the wolves slip out toward the sleeping village.`;
     }
     if (kind === 'game-end') {
       const outcomeText = GAME_END_LINES.get(ctx.outcome) ?? 'The game is over.';
@@ -534,11 +535,32 @@ export const ECHO_PATTERNS = [
 
 const LABELLED_BULLET_RE = /^\s*[*\-]\s*(role|theme|goal|constraint)\b/i;
 
+// Wolf-den narration is third-person narrator voice only: the private
+// wolf-chat post must never slip into the pack's first-person voice
+// ("we hunt tonight"). This matches the bare pronouns and their
+// contractions (we're, we'll, I'm) plus "let's", which is the first-
+// person-plural imperative "let us". It is kind-aware — villages may
+// legitimately say "we" in public narration, so it only applies to
+// `kind: 'wolf-den'`.
+export const FIRST_PERSON_PRONOUN_RE =
+  /\b(?:let's|i|me|my|mine|myself|we|us|our|ours|ourselves)(?:'[a-z]+)?\b/i;
+
+export function hasFirstPersonPronoun(text) {
+  return typeof text === 'string' && FIRST_PERSON_PRONOUN_RE.test(text);
+}
+
 // §7.1 narration validator. Returns { ok, reason }; NEVER throws.
 // Rejects prompt echoes/meta, labelled bullet lists, and out-of-range length.
-export function validateNarration(text, { maxWords = NARRATION_MAX_WORDS } = {}) {
+// When `kind` is 'wolf-den' the candidate is additionally rejected if it
+// slipped into the pack's first-person voice; other kinds keep the
+// pre-existing behavior (villagers may legitimately say "we" there).
+export function validateNarration(text, { maxWords = NARRATION_MAX_WORDS, kind = null } = {}) {
   const raw = typeof text === 'string' ? text.trim() : '';
   if (!raw) return { ok: false, reason: 'empty' };
+
+  if (kind === 'wolf-den' && hasFirstPersonPronoun(raw)) {
+    return { ok: false, reason: 'first-person-wolf-voice' };
+  }
 
   const hits = ECHO_PATTERNS.filter((p) => p.re.test(raw)).map((p) => p.name);
   if (hits.length > 1) return { ok: false, reason: `too-many-markers:${hits.join(',')}` };
@@ -725,7 +747,7 @@ export async function generateSummary(
       const slice = Math.max(1, Math.min(timeoutMs, perModelCap, remaining - reserve));
       try {
         const text = await callModel(model, redacted, systemText, fetchImpl, apiKey, slice);
-        const verdict = validateNarration(text);
+        const verdict = validateNarration(text, { kind: event?.kind ?? null });
         if (!verdict.ok) {
           // Prompt echo / chain-of-thought leak: never return it. Record the
           // reason and walk on to the next tier.

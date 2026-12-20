@@ -105,7 +105,7 @@ function tabControls(tab, s, nowMs = Date.now()) {
       return {
         lines: [
           `Drunk awakens: **Night ${tweaks.drunkAwakenNight ?? 3}**`,
-          `Tanner: **${tweaks.tannerMode ?? 'Instant Solo Win'}**`,
+          `Insurance Fraudster: **${tweaks.tannerMode === 'Shared Win on Night 3 Death' ? 'Shared Win on Rolled-Night Hang' : (tweaks.tannerMode ?? 'Instant Solo Win')}**`,
           `Doctor repeat heal: **${tweaks.doctorRepeat ? 'yes' : 'no'}**`,
           `Trapper charges: **${tweaks.trapperCharges ?? 1}**`,
           `Collaborator den access: **${tweaks.collaboratorDenAccess ? 'on' : 'off'}**`,
@@ -126,9 +126,9 @@ function tabControls(tab, s, nowMs = Date.now()) {
           },
           {
             key: 'tannerMode',
-            label: 'Tanner win mode',
-            value: tweaks.tannerMode ?? 'Instant Solo Win',
-            choices: ['Instant Solo Win', 'Shared Win on Night 3 Death'],
+            label: 'Insurance Fraudster win mode',
+            value: tweaks.tannerMode === 'Shared Win on Night 3 Death' ? 'Shared Win on Rolled-Night Hang' : (tweaks.tannerMode ?? 'Instant Solo Win'),
+            choices: ['Instant Solo Win', 'Shared Win on Rolled-Night Hang'],
           },
           {
             key: 'forgerMode',

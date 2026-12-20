@@ -204,7 +204,7 @@ describe('role-list-post: public pinned role composition per game', () => {
       'take over their role and win condition',
       'no night action',
       'if you die while they live, they die too, and the fire chains',
-      'you win only if you die on Night 3',
+      'You win only if hanged on the Day after that rolled Night',
     ]) {
       assert.ok(content.includes(needle), `missing description "${needle}" in:\n${content}`);
     }
@@ -241,7 +241,7 @@ describe('role-list-post: public pinned role composition per game', () => {
     assert.ok(a.indexOf('- **Doctor**') < a.indexOf('- **Mason**'), 'alphabetical within village team');
     assert.ok(a.indexOf('- **Mason**') < a.indexOf('- **Seer**'));
     assert.ok(a.indexOf('- **Seer**') < a.indexOf('- **Villager**'));
-    assert.ok(a.trim().endsWith('**Neutral**') || a.includes('- **Tanner** - '));
+    assert.ok(a.trim().endsWith('**Neutral**') || a.includes('- **Insurance Fraudster** - '), 'tanner displays as Insurance Fraudster');
   });
 
   it('handles unknown roles safely without leaking raw ids', () => {
