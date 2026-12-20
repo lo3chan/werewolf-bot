@@ -14,14 +14,11 @@ export const GEMMA_SEED = [
   'gemma-4-26b-a4b-it',
 ];
 
-// Backwards-compatible alias for the hardcoded priority seed list.
-export const SEED_MODELS = GEMMA_SEED;
-
 // §7.1 fallback waterfall. Gemma 4 is tried FIRST (tiers 1-2, matching the
 // user's Gemma preference), then Gemini 4 (tier 3), then current Flash
 // overflow (tier 4), then static templates (tier 5). Deprecated Gemini 2.5 /
 // 3.5 model IDs are intentionally absent from the active catalog.
-export const GEMINI4_MODELS = [
+const GEMINI4_MODELS = [
   'gemini-4-hydrogen',
   'gemini-4-neon',
   'gemini-4-carbon',
@@ -60,14 +57,14 @@ export const DISCOVERY_TIMEOUT_MS = 2000;
 
 // Reserve kept back for each candidate still waiting behind the current one,
 // so a slow tier cannot consume the entire total budget before Flash is tried.
-export const TIER_RESERVE_MS = 1500;
+const TIER_RESERVE_MS = 1500;
 // No single Gemma / Gemini 4 call may spend the whole budget: they get at
 // most this slice, so the Flash overflow tier always has time to answer.
-export const MAX_PRIMARY_SLICE_MS = 3000;
+const MAX_PRIMARY_SLICE_MS = 3000;
 // Keep narration atmospheric, not burdensome: 2-3 short sentences. The model
 // is asked for at most 45 words; validation tolerates a little overrun.
-export const NARRATION_TARGET_WORDS = 45;
-export const NARRATION_MAX_WORDS = 60;
+const NARRATION_TARGET_WORDS = 45;
+const NARRATION_MAX_WORDS = 60;
 
 const GEMMA_RE = /^gemma[-_]/i;
 const GEMINI4_RE = /^gemini-4[-_]/i;
@@ -542,7 +539,7 @@ const LABELLED_BULLET_RE = /^\s*[*\-]\s*(role|theme|goal|constraint)\b/i;
 // person-plural imperative "let us". It is kind-aware — villages may
 // legitimately say "we" in public narration, so it only applies to
 // `kind: 'wolf-den'`.
-export const FIRST_PERSON_PRONOUN_RE =
+const FIRST_PERSON_PRONOUN_RE =
   /\b(?:let's|i|me|my|mine|myself|we|us|our|ours|ourselves)(?:'[a-z]+)?\b/i;
 
 export function hasFirstPersonPronoun(text) {

@@ -101,11 +101,6 @@ export function describeRouterError(err, { ref = null } = {}) {
   return `Something went wrong on my side. Try again; if it keeps happening, give an admin this reference: \`${ref ?? 'unknown'}\`.`;
 }
 
-const TARGET_COMMANDS = new Set([
-  'maul', 'infect', 'frame', 'sniff', 'haunt', 'silence', 'forge', 'betray',
-  'inspect', 'heal', 'witch', 'revive', 'assassinate', 'douse', 'predict',
-]);
-
 /**
  * Collect a command's targets from BOTH forms: the user pickers and the typed
  * `player` (single) / `players` (comma-separated) options. Discord offers no
@@ -709,9 +704,8 @@ export function createRouter({ manager, io, log = console, isAdmin = null, onCon
     }
 
     // --- abilities ---------------------------------------------------------
-    // `/act` is the only registered ability command; the legacy per-ability
-    // branches below stay wired to the same dispatcher so old callers/tests
-    // keep working.
+    // `/act` is the only registered ability command; the pinned top-level
+    // `/forge` branch below stays wired to the same dispatcher.
     if (name === 'act') {
       const ability = String(opts.getString('ability') ?? '').trim().toLowerCase();
       const hasTarget = Boolean(
@@ -739,26 +733,12 @@ export function createRouter({ manager, io, log = console, isAdmin = null, onCon
       }
       return dispatchAbility(interaction, ability, opts, { guildId, userId });
     }
-    if (name === 'trap') {
-      return dispatchAbility(interaction, 'trap', opts, { guildId, userId });
-    }
-    if (name === 'eclipse') {
-      return dispatchAbility(interaction, 'eclipse', opts, { guildId, userId });
-    }
-    if (name === 'investigate') {
-      return dispatchAbility(interaction, 'investigate', opts, { guildId, userId });
-    }
-    if (name === 'witch') {
-      return dispatchAbility(interaction, 'witch', opts, { guildId, userId });
-    }
-    if (name === 'assassinate') {
-      return dispatchAbility(interaction, 'assassinate', opts, { guildId, userId });
-    }
+    // `/forge` as a top-level command is pinned by
+    // tests/router-hardening.test.mjs, so it stays wired to the same
+    // dispatcher; the other legacy per-ability commands are unregistered
+    // and unexercised, so they were removed.
     if (name === 'forge') {
       return dispatchAbility(interaction, 'forge', opts, { guildId, userId });
-    }
-    if (TARGET_COMMANDS.has(name)) {
-      return dispatchAbility(interaction, name, opts, { guildId, userId });
     }
 
     return ephemeral(interaction, `\`/${name}\` is not wired yet.`);

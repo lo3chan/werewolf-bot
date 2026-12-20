@@ -23,8 +23,6 @@
 
 import {
   createLobby,
-  joinLobby,
-  leaveLobby,
   validateStart,
   provisionPlan,
   cancelGamePlan,
@@ -39,7 +37,7 @@ import {
 import { resolveNight } from '../engine/resolver.js';
 import { checkWin } from '../engine/wincheck.js';
 import { autoBalance, validateSetup, apprenticeMentorOf } from '../engine/autobalance.js';
-import { ROLES, getRole, isPackKiller, hasDenAccess, canAlphaInfectTarget } from '../engine/roles.js';
+import { getRole, isPackKiller, hasDenAccess, canAlphaInfectTarget } from '../engine/roles.js';
 import { buildHangingPoll, resolveHangingPoll, applyEclipse, KILL_NO_ONE_ID, KILL_NO_ONE_LABEL } from '../discord/polls.js';
 import { generateSummary, renderStaticTemplate, redactForAI, plainDisplayName, safeTheme } from '../ai/narrator.js';
 import { ALIVE_ROLE, DEAD_ROLE, stripAlive_addDead } from '../discord/permissions.js';
@@ -904,7 +902,7 @@ export class GameManager {
     return this._once(`start:${args.guildId}`, () => this._startLocked(args));
   }
 
-  async _startLocked({ guildId, actorId, overrides = {} }) {
+  async _startLocked({ guildId, overrides = {} }) {
     const game = this._requireGame(guildId);
     const gameId = this.gameIdFor(guildId);
     if (game.phase !== 'lobby') return { ok: false, content: 'The game is already underway — you cannot start it again.' };
@@ -2138,7 +2136,7 @@ export class GameManager {
   }
 
   async _narrate(event, guildId = null) {
-    const game = (guildId ? this._game(guildId) : null) ?? this._currentGameAnyPhase();
+    const game = guildId ? this._game(guildId) : null;
     // §3.1 AI narrator: theme AND tone reach the prompt; tone was previously
     // a menu field with no consumer. Both are sanitized before interpolation.
     const theme = safeTheme(
@@ -2339,12 +2337,6 @@ export class GameManager {
       }
     }
     return { deleted, quip };
-  }
-
-  _currentGameAnyPhase() {
-    // Single-game deployments key by guild; the scheduler passes guildId, and
-    // narrator theming only needs any live game's settings.
-    return this._lastGame ?? null;
   }
 
   // -------------------------------------------------------------------- day
@@ -3042,7 +3034,6 @@ export class GameManager {
     const me = this._player(guildId, actorId);
     if (!me || String(me.role ?? '').split(':')[0] !== 'monster-hunter') return { ok: false, content: 'Only the Monster Hunter can taunt the wolves.' };
     if (!me.alive) return { ok: false, content: 'You are dead — the dead may not taunt.' };
-    if (game.phase !== 'day' && game.phase !== 'night') return { ok: false, content: 'No active game here — the taunt has nowhere to go.' };
     let clean = String(text ?? '').replace(/<@[!&]?[0-9]+>/g, '').replace(/@everyone|@here/g, '').trim().slice(0, 2000);
     clean = stripPings(clean);
     if (!clean) return { ok: false, content: 'Your taunt cannot be empty.' };
@@ -3079,7 +3070,7 @@ export class GameManager {
   }
 
   /** §6 rumor preview — eligibility + remaining quota, without posting. */
-  rumorPreview({ guildId, actorId, text } = {}) {
+  rumorPreview({ guildId, actorId } = {}) {
     const check = this._rumorEligibility(guildId, actorId);
     if (!check.ok) return { ok: false, content: check.content };
     return { ok: true, remaining: check.remaining, maxPerDay: check.maxPerDay };
@@ -3242,17 +3233,12 @@ export class GameManager {
   }
 
   async help({ roleId = null }) {
-    const card = getHelp(roleId ?? undefined, this._gameSettingsForHelp());
+    const card = getHelp(roleId ?? undefined, {});
     // getHelp() returns a STRUCTURED card ({title, alignment, win, syntax,
     // edgeNotes}); reading `.content` meant /help always answered "No
     // compendium entry found." (round-6 D1).
     const text = typeof card === 'string' ? card : formatHelpCard(card);
     return { ok: true, content: text || 'No compendium entry found.' };
-  }
-
-  _gameSettingsForHelp() {
-    const game = this._currentGameAnyPhase();
-    return game?.settings?.board ?? {};
   }
 
   /** §8.3 member left the server → auto modkill + win re-check. */

@@ -12,9 +12,9 @@
 import { nextPhaseTimes, when } from '../time/discordTime.js';
 
 export const MENU_SELECT_ID = 'cfgmenu:tab';
-export const MENU_BUTTON_PREFIX = 'cfg:';
+const MENU_BUTTON_PREFIX = 'cfg:';
 export const MENU_SETTING_PREFIX = 'cfgsel:';
-export const MENU_FORCE_PREFIX = 'force:';
+const MENU_FORCE_PREFIX = 'force:';
 
 export const TABS = ['Schedule', 'Voting', 'Rumor', 'Roles', 'Narrator'];
 

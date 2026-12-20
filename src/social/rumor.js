@@ -5,7 +5,7 @@
 // limits, strips @everyone/@here/role pings, and logs AuthorID → Message
 // strictly to a private admin audit channel.
 
-export const RUMOR_DEFAULTS = {
+const RUMOR_DEFAULTS = {
   enabled: true,
   maxPerDay: 1,
   allowedPhases: 'Day Only',

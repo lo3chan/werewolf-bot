@@ -2,7 +2,7 @@
 // own timezone; style `R` is the relative form ("in 3 hours").
 import { computeNextFire, etDateParts, etWallToUtcMs } from '../scheduler/phases.js';
 
-export function unixSeconds(ms) {
+function unixSeconds(ms) {
   const n = typeof ms === 'number' ? ms : Date.parse(ms);
   return Number.isFinite(n) ? Math.floor(n / 1000) : null;
 }

@@ -329,8 +329,8 @@ const ADMIN_COMMANDS = ['game', 'config', 'phase', 'close'];
 // receiving-and-responding.mdx - EPHEMERAL message flag is `1 << 6` (64);
 // autocomplete uses callback type 8 with max 25 choices.
 export const EPHEMERAL_FLAG = 1 << 6;
-export const AUTOCOMPLETE_CALLBACK_TYPE = 8;
-export const AUTOCOMPLETE_CHOICE_LIMIT = 25;
+const AUTOCOMPLETE_CALLBACK_TYPE = 8;
+const AUTOCOMPLETE_CHOICE_LIMIT = 25;
 
 const MAX_CARD_CHARS = 2000;
 
@@ -358,7 +358,7 @@ function zoneLabel(zone) {
  * Already-friendly or unparseable values are passed through unchanged so the
  * fallback stays sane rather than printing NaN.
  */
-export function formatClock12h(value, zone = '') {
+function formatClock12h(value, zone = '') {
   const raw = String(value ?? '').trim();
   if (!raw) return '';
   const match = /^(\d{1,2}):([0-5]\d)/.exec(raw);

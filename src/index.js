@@ -175,7 +175,6 @@ async function main() {
     // Replay anything the bot tried to say before login; buffered calls settle
     // with the real adapter's results.
     await manager.attachIo(io);
-    manager._lastGame = null;
     // Attach the interaction handler as early as possible: everything below can
     // throw, and a bot that is online but deaf is worse than one that is down.
     if (!routerAttached) {

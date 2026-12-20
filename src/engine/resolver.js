@@ -43,7 +43,7 @@ import { detectsAsWolf, hasDenAccess, canAlphaInfectTarget, getRole } from './ro
 // §8.2 "Drunk Pool Exhaustion": awaken into a random *unallocated*
 // Village/Neutral role; if every pool role is already in play -> Villager.
 // Deterministic (first-free) so resolution stays unit-testable.
-export const DRUNK_POOL = Object.freeze([
+const DRUNK_POOL = Object.freeze([
   'seer', 'detective', 'doctor', 'witch', 'trapper', 'shaman',
   'psychic', 'mayor', 'necromancer', 'mason', 'tanner', 'arsonist',
 ]);

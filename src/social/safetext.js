@@ -11,7 +11,7 @@ import { stripPings } from './rumor.js';
 const MD_SPECIAL = /([\\`*_~|>\[\]])/g;
 
 /** Escape Markdown control characters; cap the raw text BEFORE escaping. */
-export function escapeMarkdown(text, maxLen = null) {
+function escapeMarkdown(text, maxLen = null) {
   let s = String(text ?? '').replace(/\r\n?/g, '\n');
   if (maxLen && s.length > maxLen) s = s.slice(0, maxLen);
   return s

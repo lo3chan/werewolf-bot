@@ -12,12 +12,6 @@
 // Win-parity exclusions (§8.1 rules 4–5) live in wincheck.js via the helpers
 // countsAsWolfForVillageWin() and countsForWolfParity() below.
 
-export const TEAMS = Object.freeze({
-  WOLF: 'wolf',
-  VILLAGE: 'village',
-  NEUTRAL: 'neutral',
-});
-
 // apprenticeEligible mirrors the §4.2 table column exactly:
 // Seer, Detective, Doctor, Witch, Trapper, Shaman, Mayor, Necromancer = Yes;
 // Masons, Psychic, Assassin, Drunk = No. Apprentice itself is the inheritor.
@@ -118,8 +112,4 @@ export function hasDenAccess(roleId) {
 /** §3.2 validation: at least one maul-capable (den) killer must exist. */
 export function isPackKiller(roleId) {
   return hasDenAccess(roleId);
-}
-
-export function listRolesByTeam(team) {
-  return Object.values(ROLES).filter((r) => r.team === team).map((r) => r.id);
 }

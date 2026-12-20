@@ -124,7 +124,7 @@ export function withActionReminder(content) {
 
 // Discord rejects parse:['roles'] together with an explicit roles:[...] list.
 // Normalize so every caller produces a valid allowed_mentions payload.
-export function normalizeAllowedMentions(allowed) {
+function normalizeAllowedMentions(allowed) {
   if (!allowed || typeof allowed !== 'object') return allowed;
   const out = { ...allowed };
   if (Array.isArray(out.parse) && out.parse.includes('roles')

@@ -455,7 +455,3 @@ export function openDb(path = ':memory:') {
   }
   return createMemoryStore();
 }
-
-export function createStore(path = ':memory:') {
-  return openDb(path);
-}

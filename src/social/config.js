@@ -11,7 +11,7 @@ const clockString = z
   .regex(/^([01]?\d|2[0-3]):[0-5]\d$/, 'expected a 24h clock time, HH:MM or H:MM (00:00-23:59)')
   .default('08:00');
 
-export const scheduleSchema = z.object({
+const scheduleSchema = z.object({
   morningStart: clockString,
   nightStart: clockString.default('20:00'),
   dawnLockoutMinutes: z.number().int().min(0).max(180).default(30),
@@ -19,14 +19,14 @@ export const scheduleSchema = z.object({
   timezone: z.string().default('America/New_York'),
 });
 
-export const votingSchema = z.object({
+const votingSchema = z.object({
   mode: z.enum(['public', 'anon']).default('public'),
   // No Lynch / Random are the modes the runtime implements; a third "Revote"
   // value was accepted and stored but never re-opened the ballot.
   tie: z.enum(['No Lynch', 'Random']).default('No Lynch'),
 });
 
-export const rumorSchema = z.object({
+const rumorSchema = z.object({
   enabled: z.boolean().default(true),
   maxPerDay: z.number().int().min(0).max(25).default(1),
   allowedPhases: z.enum(['Day Only', 'Anytime']).default('Day Only'),
@@ -43,13 +43,13 @@ export const roleTweaksSchema = z.object({
   forgerMode: z.enum(['Replace Last Words', 'Mangle Role Reveal', 'Choice']).default('Replace Last Words'),
 });
 
-export const aiSchema = z.object({
+const aiSchema = z.object({
   enabled: z.boolean().default(true),
   theme: z.string().min(1).max(80).default('Gothic Village'),
   tone: z.string().min(1).max(80).default('Atmospheric'),
 });
 
-export const settingsSchema = z.object({
+const settingsSchema = z.object({
   schedule: scheduleSchema.default({}),
   voting: votingSchema.default({}),
   rumor: rumorSchema.default({}),

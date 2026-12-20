@@ -12,10 +12,9 @@
 import {
   countsAsWolfForVillageWin,
   countsForWolfParity,
-  isWolfTeamMember,
 } from './roles.js';
 
-export const WINNERS = Object.freeze({
+const WINNERS = Object.freeze({
   TANNER: 'tanner',
   DRAW: 'draw',
   WHITE: 'white',

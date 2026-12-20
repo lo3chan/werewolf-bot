@@ -10,7 +10,7 @@ import { sanitizePlayerText } from './safetext.js';
 export const MANGLED_LABEL = 'Mangled Beyond Recognition';
 export const MAX_LAST_WORDS = 1000;
 /** Public announcements show at most this many sanitized characters. */
-export const MAX_LAST_WORDS_DISPLAY = 900;
+const MAX_LAST_WORDS_DISPLAY = 900;
 
 const store = new Map();
 

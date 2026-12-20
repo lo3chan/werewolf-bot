@@ -65,13 +65,6 @@ export function leaveLobby(lobby, userId) {
   return { ok: true, lobby };
 }
 
-/** True when a lobby member has the Discord Administrator bit (§1.2 warning). */
-export function adminWarningFor(userPermissions) {
-  return userPermissions === 'Administrator'
-    ? 'Warning: players with the Administrator permission bypass channel overwrites and can see private channels.'
-    : null;
-}
-
 // --- Role helpers -----------------------------------------------------------
 
 const WOLF_ALIGNED = new Set([
