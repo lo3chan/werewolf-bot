@@ -240,7 +240,7 @@ Team **Village Team (§4.2)** · alignment `village` · wolf-team member: no · 
 
 **Win condition:** Eliminate every living Wolf, including a living Traitor Wolf.
 
-**Command syntax:** /act ability:investigate first:<player> second:<player> third:<player> - all three required, once per night.
+**Command syntax:** /act ability:investigate target:<player> target2:<player> target3:<player> - all three required, once per night.
 
 **Edge notes:** Returns Yes only when at least one of the three detects as a Wolf, never which one. Traitor Wolf counts as a Wolf before betrayal and Not a Wolf after; the Monster Hunter also counts as a Wolf. Three distinct living players; you may include yourself. Apprentice-eligible.
 

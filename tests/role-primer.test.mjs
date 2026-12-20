@@ -113,7 +113,7 @@ describe('role card primer', () => {
   it('a command role shows the exact syntax in inline code; a passive role says so', () => {
     const h = harness();
     const doctor = h.manager._roleCard('doctor', {}, {});
-    assert.ok(doctor.includes('**Your command:** `/heal target:<player>`'), 'doctor command is not in inline code');
+    assert.ok(doctor.includes('**Your command:** `/act ability:heal player:<player>`'), 'doctor command is not in inline code');
     const villager = h.manager._roleCard('villager', {}, {});
     assert.ok(villager.includes('**Your move:**'), 'a passive role must say it has no night action');
     assert.ok(!villager.includes('**Your command:**'), 'a passive role must not show a command');

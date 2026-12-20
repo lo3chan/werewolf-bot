@@ -1548,7 +1548,7 @@ export class GameManager {
 
     const lines = [`🗡️ **Pack vote - Night ${night}**`];
     if (!actions.length) {
-      lines.push('No vote yet. Use `/maul target:<player>` or the action panel.');
+      lines.push('No vote yet. Use `/act ability:maul player:<player>` or the action panel.');
     } else {
       const sortedActions = [...actions].sort((x, y) => String(x.actorId).localeCompare(String(y.actorId)));
       for (const a of sortedActions.filter((x) => x.type === 'infect')) {
@@ -1574,7 +1574,7 @@ export class GameManager {
       const lockMin = game.settings.dawnLockoutMin ?? 30;
       const morningAt = this._phaseTimes(game).morningAt;
       const lockWhen = morningAt != null ? when(morningAt - lockMin * 60000) : '';
-      lines.push(`-# ${lockWhen ? `Locks at ${lockWhen} (dawn lockout).` : 'Locks at the dawn lockout.'} Running \`/maul\` again replaces your vote.`);
+      lines.push(`-# ${lockWhen ? `Locks at ${lockWhen} (dawn lockout).` : 'Locks at the dawn lockout.'} Submitting \`/act ability:maul player:<player>\` again replaces your vote.`);
     }
 
     const content = lines.join('\n').slice(0, 1900);

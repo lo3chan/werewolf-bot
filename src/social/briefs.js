@@ -30,11 +30,11 @@ const TEAM_LABEL = {
 export const ROLE_BRIEFS = {
   wolf: {
     blurb: 'You are a wolf. Each night the pack chooses one victim together; by day you blend in and steer the hanging.',
-    command: '/maul target:<player>',
+    command: '/act ability:maul player:<player>',
   },
   'wolf-cub': {
     blurb: 'You are a wolf. If the village kills you, the pack gets two victims the following night.',
-    command: '/maul target:<player>',
+    command: '/act ability:maul player:<player>',
   },
   collaborator: {
     blurb: 'You are on the wolves\' side but you pass as a villager. You know who the wolves are, and by day you vote with them.',
@@ -42,47 +42,47 @@ export const ROLE_BRIEFS = {
   },
   'wolf-shaman': {
     blurb: 'You are a wolf. Each night you can make one player look like a wolf to anyone checking.',
-    command: '/frame target:<player>',
+    command: '/act ability:frame player:<player>',
   },
   'wolf-seer': {
     blurb: 'You are a wolf. Each night you can learn exactly which role one player has.',
-    command: '/sniff target:<player>',
+    command: '/act ability:sniff player:<player>',
   },
   'nightmare-wolf': {
     blurb: 'You are a wolf. Each night you can block one player, so whatever they tried does nothing.',
-    command: '/haunt target:<player>',
+    command: '/act ability:haunt player:<player>',
   },
   'alpha-wolf': {
     blurb: 'You are a wolf. Once per game you can turn the pack\'s victim into a wolf instead of killing them.',
-    command: '/infect target:<player>',
+    command: '/act ability:infect player:<player>',
   },
   'silencer-wolf': {
     blurb: 'You are a wolf. Each night you can silence one player, so they cannot speak during the next day.',
-    command: '/silence target:<player>',
+    command: '/act ability:silence player:<player>',
   },
   'forger-wolf': {
     blurb: 'You are a wolf. Twice per game you can decide what role a dead player is revealed as.',
-    command: '/forge target:<player> text:<role>',
+    command: '/act ability:forge player:<player> text:<role>',
   },
   'shadow-wolf': {
     blurb: 'You are a wolf. Once per game, during the day, you can make the wolves\' votes count double in that day\'s hanging.',
-    command: '/eclipse',
+    command: '/act ability:eclipse',
   },
   'white-werewolf': {
     blurb: 'You pass as a wolf, but you win alone once every other wolf is dead. From Night 2, once per game, you may betray one fellow wolf to die at dawn instead of mauling.',
-    command: '/betray target:<player>',
+    command: '/act ability:betray player:<player>',
   },
   seer: {
     blurb: 'Each night you can look at one player and learn whether they are a wolf.',
-    command: '/inspect target:<player>',
+    command: '/act ability:inspect player:<player>',
   },
   detective: {
     blurb: 'Each night you can name three players and learn whether any of them is a wolf.',
-    command: '/investigate first:<player> second:<player> third:<player>',
+    command: '/act ability:investigate target:<player> target2:<player> target3:<player>',
   },
   doctor: {
     blurb: 'Each night you can protect one player from the night\'s kill.',
-    command: '/heal target:<player>',
+    command: '/act ability:heal player:<player>',
   },
   witch: {
     blurb: 'You have one charge: place a free Ward to guard a player, or spend it on an unblockable Curse that hides their role from the public.',
@@ -90,11 +90,11 @@ export const ROLE_BRIEFS = {
   },
   trapper: {
     blurb: 'Once per game you can arm your trap on yourself: whoever comes for you that night dies instead.',
-    command: '/trap',
+    command: '/act ability:trap',
   },
   shaman: {
     blurb: 'Once per game you can bring a dead player back; they return on the next morning.',
-    command: '/revive target:<dead player>',
+    command: '/act ability:revive player:<dead player>',
   },
   mason: {
     blurb: 'You are a villager who knows the other masons and shares a private lodge with them.',
@@ -110,7 +110,7 @@ export const ROLE_BRIEFS = {
   },
   assassin: {
     blurb: 'Once per game, at any moment day or night, you can kill a player outright. Afterwards you become a plain villager.',
-    command: '/assassinate target:<player>',
+    command: '/act ability:assassinate player:<player>',
   },
   necromancer: {
     blurb: 'While you are alive you can talk with the dead in the graveyard channel.',
@@ -134,14 +134,14 @@ export const ROLE_BRIEFS = {
   },
   arsonist: {
     blurb: 'You are on the village side. At any time while you are alive you can douse one player with fuel. If you die, your most recently doused player goes down with you.',
-    command: '/douse target:<player>',
+    command: '/act ability:douse player:<player>',
   },
   // Ready for the parallel village role; only listed once the engine deals it.
   ...(ROLES.jesus
     ? {
         jesus: {
           blurb: 'You are a village passive. If you are killed, you rise again three nights later, and can then heal one other player each night.',
-          command: '/heal target:<player>',
+          command: '/act ability:heal player:<player>',
         },
       }
     : {}),
