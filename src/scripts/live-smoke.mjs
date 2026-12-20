@@ -169,16 +169,16 @@ async function main() {
   // asserts the allowlist instead of a number.
   const ADMIN_COMMANDS = ['game', 'config', 'phase', 'close'];
   const PLAYER_COMMANDS = guildCmds.filter((c) => !ADMIN_COMMANDS.includes(c.name));
-  const SURFACE_COMMANDS = ['game', 'phase', 'close', 'config', 'act', 'rumor', 'lastwords', 'help', 'myrole', 'taunt', 'predict'];
+  const SURFACE_COMMANDS = ['game', 'phase', 'close', 'config', 'act', 'rumor', 'lastwords', 'help', 'myrole', 'taunt'];
   const ABILITY_NAMES = ['maul', 'frame', 'sniff', 'haunt', 'infect', 'silence', 'forge', 'eclipse', 'betray',
     'inspect', 'investigate', 'heal', 'witch', 'trap', 'revive', 'assassinate', 'douse', 'predict', 'martyr'];
-  check('registered surface is the 11 collapsed commands',
+  check('registered surface is the 10 commands',
     guildCmds.length === SURFACE_COMMANDS.length && SURFACE_COMMANDS.every((n) => guildCmds.some((c) => c.name === n)),
     `${guildCmds.length} registered: ${guildCmds.map((c) => c.name).sort().join(', ')}`);
-  check('/act is registered and only /predict is also an ability command',
-    guildCmds.some((c) => c.name === 'act') && guildCmds.some((c) => c.name === 'predict') &&
-      !guildCmds.some((c) => ABILITY_NAMES.includes(c.name) && c.name !== 'predict'),
-    'abilities are reached through /act ability:<name>, with /predict as the approved exception');
+  check('/act is the only ability surface',
+    guildCmds.some((c) => c.name === 'act') &&
+      !guildCmds.some((c) => ABILITY_NAMES.includes(c.name)),
+    'abilities are selected through the /act panel; no per-ability or /predict command is registered');
   const adminGated = guildCmds.filter((c) => c.default_member_permissions && (Number(c.default_member_permissions) & (1 << 5)));
   check('admin commands require Manage Server',
     ADMIN_COMMANDS.every((n) => adminGated.some((c) => c.name === n)) && adminGated.every((c) => ADMIN_COMMANDS.includes(c.name)),
@@ -214,7 +214,7 @@ async function main() {
       'player commands scoped to @Werewolf Player',
       `${scoped}/${totalPlayerCmds} scoped; Discord refuses bots on that endpoint (403 "Bots cannot use this endpoint", code 20001). ` +
         'One-time manual step: Server Settings -> Integrations -> Werewolf -> /act, /rumor, /lastwords, /myrole -> add @Werewolf Player. ' +
-        '/act autocomplete offers only the abilities your current role can use; server-side role checks still refuse every wrong-role invocation.',
+        'The /act panel offers only the abilities your current role can use; server-side role checks still refuse every wrong-role invocation.',
     );
   }
 }
