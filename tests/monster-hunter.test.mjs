@@ -13,6 +13,7 @@ import { validateSetup } from '../src/engine/autobalance.js';
 import { ROLE_CARDS, getHelp } from '../src/social/help.js';
 import { roleBrief } from '../src/social/briefs.js';
 import { buildCommands } from '../src/runtime/commands.js';
+import { ABILITY_PANEL } from '../src/runtime/actionPanel.js';
 import { COMMAND_NAMES } from '../src/index.js';
 import { ABILITIES, GameManager } from '../src/runtime/game.js';
 import { openDb } from '../src/store/db.js';
@@ -64,12 +65,14 @@ describe('monster-hunter: registry, help and command surface', () => {
     }
   });
 
-  it('11-command surface: only predict is both an ability and a command; taunt is not an ability', () => {
+  it('10-command surface: no ability is also a command (Predict and Forge are panel-only); taunt is not an ability', () => {
     assert.deepEqual([...COMMAND_NAMES].sort(), [
-      'act', 'close', 'config', 'game', 'help', 'lastwords', 'myrole', 'phase', 'predict', 'rumor', 'taunt',
+      'act', 'close', 'config', 'game', 'help', 'lastwords', 'myrole', 'phase', 'rumor', 'taunt',
     ]);
     const overlap = Object.keys(ABILITIES).filter((a) => COMMAND_NAMES.includes(a));
-    assert.deepEqual(overlap, ['predict']);
+    assert.deepEqual(overlap, []);
+    assert.ok(!COMMAND_NAMES.includes('predict'), 'Predict is an /act panel ability, not /predict');
+    assert.ok(!COMMAND_NAMES.includes('forge'), 'Forge is an /act panel modal, not /forge');
     assert.ok(!('taunt' in ABILITIES), 'taunt is role-checked in GameManager.taunt, not ABILITIES');
     assert.equal(ABILITIES.predict.roles.join(','), 'monster-hunter');
     assert.equal(ABILITIES.martyr.roles.join(','), 'martyr');
@@ -77,14 +80,15 @@ describe('monster-hunter: registry, help and command surface', () => {
     assert.equal(ABILITIES.martyr.target, 'none');
   });
 
-  it('/predict takes a required user target; /taunt takes required text capped at 2000', () => {
+  it('/act is GUI-only (zero options); /taunt takes required text capped at 2000; no /predict or /forge command exists', () => {
     const cmds = buildCommands().map((c) => c.toJSON());
-    const predict = cmds.find((c) => c.name === 'predict');
-    assert.ok(predict, '/predict must be registered');
-    const target = predict.options.find((o) => o.name === 'target');
-    assert.ok(target, '/predict needs a target option');
-    assert.equal(target.required, true);
-    assert.equal(target.type, 6, 'target option must be type USER (6)');
+    assert.equal(cmds.length, 10);
+    assert.ok(!cmds.some((c) => c.name === 'predict'), '/predict must not be registered');
+    assert.ok(!cmds.some((c) => c.name === 'forge'), '/forge must not be registered');
+    const act = cmds.find((c) => c.name === 'act');
+    assert.ok(act, '/act must be registered');
+    assert.equal(act.description, 'Open your role action panel');
+    assert.deepEqual(act.options ?? [], [], '/act takes zero slash options; picks happen in the panel');
     const taunt = cmds.find((c) => c.name === 'taunt');
     assert.ok(taunt, '/taunt must be registered');
     const text = taunt.options.find((o) => o.name === 'text');
@@ -92,6 +96,9 @@ describe('monster-hunter: registry, help and command surface', () => {
     assert.equal(text.required, true);
     assert.equal(text.max_length, 2000);
     assert.equal(text.type, 3, 'text option must be type STRING (3)');
+    // The panel still offers Predict and Forge as clickable abilities.
+    assert.equal(ABILITY_PANEL.predict, 'target', 'Predict is picked in the panel');
+    assert.equal(ABILITY_PANEL.forge, 'target', 'Forge target is picked in the panel, then a modal takes the role name');
   });
 });
 
@@ -612,7 +619,7 @@ describe('monster-hunter + martyr: runtime delivery and commands', () => {
     assert.equal((await h.manager.taunt({ guildId: GUILD, actorId: hunter, text: 'hi' })).ok, false, 'ended refused');
   });
 
-  it('/act ability:predict is accepted for the Hunter at night and refused for others', async () => {
+  it('panel Predict is accepted for the Hunter at night and refused for others (no typed /predict command)', async () => {
     const h = await startedGame(['wolf', 'monster-hunter', 'seer', 'doctor', 'villager']);
     const hunter = h.withRole('monster-hunter');
     const victim = h.withRole('villager');
@@ -622,7 +629,7 @@ describe('monster-hunter + martyr: runtime delivery and commands', () => {
     assert.equal(no.ok, false, 'only the Monster Hunter may predict');
   });
 
-  it('/act ability:martyr is once-per-game: second night submission is refused', async () => {
+  it('panel Martyr is once-per-game: second night submission is refused', async () => {
     const h = await startedGame(['wolf', 'martyr', 'seer', 'doctor', 'villager']);
     const martyr = h.withRole('martyr');
     const ok = await h.manager.submit({ guildId: GUILD, actorId: martyr, ability: 'martyr', targets: [] });

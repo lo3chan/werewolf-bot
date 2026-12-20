@@ -451,10 +451,20 @@ describe('E2E-7 poll edges, eclipse, help compendium (§5.1 §4.1 §6)', () => {
     assert.equal(card.ephemeral, true);
     assert.equal(card.kind, 'role');
     assert.match(card.alignment, /Village/);
-    assert.match(card.syntax, /\/act ability:inspect/);
+    // GUI-only guidance: open bare /act, choose Inspect in the panel menu.
+    assert.match(card.syntax, /Open `\/act` each night, choose Inspect, and pick a player from the menu/);
+    assert.doesNotMatch(card.syntax, /ability:/);
+    assert.doesNotMatch(card.syntax, /\/act\s+(ability|player|mode|target):/);
+    assert.equal(getHelp('predict', {}).kind, 'unknown-role', '/predict is deleted; Predict is panel-only');
+    assert.equal(getHelp('forge', {}).kind, 'unknown-role', '/forge is deleted; Forge is panel-only');
+    assert.equal(getHelp('act', {}).kind, 'command', 'bare /act help exists');
     const general = getHelp(null, {});
     assert.equal(general.kind, 'general');
     assert.match(general.edgeNotes, /Night Start/, 'general help explains the voting schedule');
+    assert.match(general.edgeNotes, /`\/act` opens your action panel/);
+    assert.doesNotMatch(general.edgeNotes, /ability:/);
+    assert.doesNotMatch(general.edgeNotes, /\/predict\b/);
+    assert.doesNotMatch(general.edgeNotes, /\/forge\b/);
     const unknown = getHelp('not-a-role');
     assert.equal(unknown.kind, 'unknown-role');
     const ac = autocompleteRoles('wolf');

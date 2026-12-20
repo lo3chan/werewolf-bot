@@ -1,9 +1,11 @@
-// src/runtime/commands.js — the 11 slash-command surface (Spec §1.3, §2.1,
+// src/runtime/commands.js — the 10 slash-command surface (Spec §1.3, §2.1,
 // §4.1–4.3, §6, §7.1) as real discord.js builders.
 //
 // The 17 per-role abilities are no longer separate slash commands: Discord
 // shows every command to server admins, so the picker stays short with one
-// generic `/act` whose autocomplete offers only the caller's role powers.
+// generic `/act` with no options: it opens the caller's role action
+// panel, where every target and power is picked (the Forger's forged-role
+// name comes from a modal). Nothing ability-related is typed.
 //
 // `COMMAND_NAMES` in src/index.js is the spec checklist (locked by
 // scripts/verify.mjs checks 16–18); this module is the executable twin. A
@@ -45,21 +47,13 @@ export function buildCommands() {
     .setDescription('Admin: close #village-square after the post-game intermission')
     .setDMPermission(false);
 
-  // One generic ability command. The autocomplete offers only the abilities the
-  // caller's current role can use right now; the runtime re-validates every
-  // ability server-side whichever command invoked it.
+  // One generic ability command with no options at all: bare /act opens the
+  // caller's role action panel. The runtime re-validates every ability
+  // server-side when a panel control submits it.
   const act = new SlashCommandBuilder()
     .setName('act')
-    .setDescription('Open your role action panel (or supply the options to submit directly)')
-    .setDMPermission(true)
-    .addStringOption((o) => o.setName('ability').setDescription('Optional: pick a power to open its panel or submit').setRequired(false).setAutocomplete(true))
-    .addUserOption((o) => o.setName('target').setDescription('Target player').setRequired(false))
-    .addUserOption((o) => o.setName('target2').setDescription('Second target (Wolf Cub maul, Detective)').setRequired(false))
-    .addUserOption((o) => o.setName('target3').setDescription('Third target (Detective)').setRequired(false))
-    .addStringOption((o) => o.setName('player').setDescription('Or type a player name / @mention').setRequired(false))
-    .addStringOption((o) => o.setName('mode').setDescription('Witch: ward or curse').setRequired(false)
-      .addChoices({ name: 'ward', value: 'ward' }, { name: 'curse', value: 'curse' }))
-    .addStringOption((o) => o.setName('text').setDescription('Forged role name (Forger)').setRequired(false));
+    .setDescription('Open your role action panel')
+    .setDMPermission(true);
 
   const commands = [
     game,
@@ -68,8 +62,6 @@ export function buildCommands() {
     act,
     new SlashCommandBuilder().setName('taunt').setDescription('Monster Hunter: send a taunt to the wolf den').setDMPermission(false)
       .addStringOption((o) => o.setName('text').setDescription('Your taunt').setRequired(true).setMaxLength(2000)),
-    new SlashCommandBuilder().setName('predict').setDescription('Monster Hunter: predict who the pack will maul tonight').setDMPermission(true)
-      .addUserOption((o) => o.setName('target').setDescription('Who the pack will maul').setRequired(true)),
     new SlashCommandBuilder().setName('rumor').setDescription('Spread an anonymous rumor in the village').setDMPermission(true)
       .addStringOption((o) => o.setName('text').setDescription('What the village hears').setRequired(true).setMaxLength(500)),
     new SlashCommandBuilder().setName('lastwords').setDescription('Living players: record your parting message for when you die').setDMPermission(true)

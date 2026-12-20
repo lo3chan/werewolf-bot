@@ -134,16 +134,21 @@ describe('runtime: boot safety (io is buffered, not thrown, before the client is
 });
 
 describe('runtime: command surface', () => {
-  it('buildCommands() matches the 11 command names exactly', () => {
+  it('buildCommands() matches the 10 command names exactly; /act is GUI-only with no options', () => {
     const built = buildCommands().map((c) => (typeof c.toJSON === 'function' ? c.toJSON().name : c.name));
-    assert.equal(built.length, 11);
+    assert.equal(built.length, 10);
     assert.ok(built.includes('act'), '/act is the single ability entry point');
+    assert.ok(!built.includes('predict'), '/predict was deleted: Predict lives in the /act panel');
+    assert.ok(!built.includes('forge'), '/forge was deleted: Forge lives in the /act panel modal');
     assert.deepEqual([...built].sort(), [...COMMAND_NAMES].sort());
     for (const b of buildCommands()) {
       const json = b.toJSON();
       assert.ok(json.description && json.description.length > 0, `${json.name} has no description`);
       assert.ok(json.description.length <= 100, `${json.name} description exceeds Discord's 100-char limit`);
     }
+    const act = buildCommands().find((c) => c.toJSON().name === 'act').toJSON();
+    assert.equal(act.description, 'Open your role action panel');
+    assert.deepEqual(act.options ?? [], [], '/act takes zero slash options; every pick happens in the panel');
   });
 });
 
@@ -646,25 +651,27 @@ describe('runtime: command access control', () => {
   it('admin commands are hidden behind Manage Server; player commands are not global-permission gated', () => {
     const built = buildCommands();
     const byName = new Map(built.map((c) => [c.toJSON().name, c.toJSON()]));
-    for (const admin of ['game', 'config']) {
+    for (const admin of ['game', 'config', 'phase', 'close']) {
       assert.ok(byName.get(admin).default_member_permissions, `/${admin} must require Manage Server`);
     }
-    for (const player of ['act', 'myrole', 'rumor', 'lastwords', 'taunt', 'predict']) {
+    for (const player of ['act', 'myrole', 'rumor', 'lastwords', 'taunt']) {
       assert.equal(byName.get(player).default_member_permissions, undefined,
         `/${player} is role-scoped in-guild, not permission-bit scoped`);
     }
+    assert.equal(byName.has('predict'), false, '/predict is deleted; Predict is panel-only');
+    assert.equal(byName.has('forge'), false, '/forge is deleted; Forge is panel-only');
     assert.equal(byName.get('help').default_member_permissions, undefined, '/help stays public');
   });
 
   it('the player-role overwrite set covers the /act entry point and the social commands', async () => {
     const { playerCommandNames, adminCommandNames } = await import('../src/runtime/access.js');
     const players = new Set(playerCommandNames());
-    for (const n of ['act', 'myrole', 'lastwords', 'rumor', 'taunt', 'predict']) {
+    for (const n of ['act', 'myrole', 'lastwords', 'rumor', 'taunt']) {
       assert.ok(players.has(n), `${n} must be player-scoped`);
     }
-    // No per-ability command is left in the surface or the overwrite set,
-    // except /predict: the one approved ability that is also a command.
-    for (const n of ['maul', 'inspect', 'heal', 'witch', 'eclipse', 'assassinate']) {
+    // No per-ability command is left in the surface or the overwrite set:
+    // Predict and Forge are /act panel abilities, never slash commands.
+    for (const n of ['maul', 'inspect', 'heal', 'witch', 'eclipse', 'assassinate', 'predict', 'forge']) {
       assert.ok(!players.has(n), `${n} must not be a slash command any more`);
     }
     assert.deepEqual(adminCommandNames().sort(), ['close', 'config', 'game', 'phase']);
@@ -1525,7 +1532,7 @@ describe('runtime: every advertised setting changes behaviour', () => {
     assert.equal(validateSettings({ voting: { tie: 'Random' } }).voting.tie, 'Random');
   });
 
-  it('forgerMode Mangle Role Reveal reaches the resolver when /forge sends no mode', () => {
+  it('forgerMode Mangle Role Reveal reaches the resolver when the panel Forge sends no mode', () => {
     const st = { night: 1, players: [{ id: 'f', role: 'forger-wolf', alive: true }, { id: 'w', role: 'wolf', alive: true }, { id: 'v', role: 'villager', alive: true }], flags: {} };
     const base = resolveNight(st, { mauls: ['v'], forges: [{ actor: 'f', target: 'v', text: 'forged' }] });
     assert.equal(base.forgedApplied[0].mode, 'replace', 'the §3.1 default replaces last words');

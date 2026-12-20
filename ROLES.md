@@ -15,7 +15,7 @@ Every secret identity in the game is DB-only. Discord only ever sees the three p
 Three orthogonal flags drive almost every interaction:
 - **wolfTeam** — counts toward wolf parity and wins with the Wolves. Collaborator: yes. Traitor Wolf: yes for den/maul, but excluded from wolf-win parity while alive.
 - **denAccess** — shares `#wolf-den` and the pack maul vote: every wolf role except Collaborator (unless the admin enables `collaboratorDenAccess`), plus Traitor Wolf.
-- **detectsAsWolf** — what Seer (`/act ability:inspect`) and Detective (`/act ability:investigate`) see, and what Wolf Seer (`/act ability:sniff`) reports as "detects as Wolf". Collaborator reads **Not a Wolf**; Traitor Wolf reads **Wolf** before betrayal and **Not a Wolf** after; Monster Hunter reads **Wolf** to Seer, Detective and Apprentice Seer (Wolf Seer sniff returns his exact role, Monster Hunter).
+- **detectsAsWolf** — what Seer (Inspect) and Detective (Investigate) see, and what Wolf Seer (Sniff) reports as "detects as Wolf". Collaborator reads **Not a Wolf**; Traitor Wolf reads **Wolf** before betrayal and **Not a Wolf** after; Monster Hunter reads **Wolf** to Seer, Detective and Apprentice Seer (Wolf Seer sniff returns his exact role, Monster Hunter). All three actions are used from the `/act` panel.
 
 ## 2. Win-condition evaluation (§8.1)
 
@@ -69,11 +69,11 @@ Evaluated after every death event (dawn resolution, day hanging, instant assassi
 Team **Wolf Team (§4.1)** · alignment `wolf` · wolf-team member: yes · den access: yes · detects as Wolf: yes · apprentice-eligible: no · kill power: yes
 
 **Abilities**
-- `/act ability:maul` — `night` phase, 1 living player
+- Action panel: Maul — `night` phase, 1 living player.
 
 **Win condition:** Wolf parity: living wolf-team members (Collaborator included) >= living non-wolves. A living Traitor Wolf is excluded from parity.
 
-**Command syntax:** /act ability:maul target:<player> - one pack vote per night in #wolf-den, and the live tally is posted there so the pack can see who voted for whom. After a Wolf Cub dies the next night also accepts second:<player>.
+**Command syntax:** Action panel: Maul - pick 1 living player from the menu, or choose Kill no one. One pack vote per night in #wolf-den, and the live tally is posted there so the pack can see who voted for whom. After a Wolf Cub dies the next night the pack may pick 2 players for one maul.
 
 **Edge notes:** No pack vote means no maul. Repeating maul the same night replaces the pending vote instead of adding a target, and two targets are refused ("needs 1 target(s)") unless the cub bonus is armed. You cannot target yourself, a dead player, or the same player twice. The vote locks at the dawn lockout window (dawnLockoutMin, default 30 minutes before Night Start).
 
@@ -81,11 +81,11 @@ Team **Wolf Team (§4.1)** · alignment `wolf` · wolf-team member: yes · den a
 Team **Wolf Team (§4.1)** · alignment `wolf` · wolf-team member: yes · den access: yes · detects as Wolf: yes · apprentice-eligible: no · kill power: yes
 
 **Abilities**
-- `/act ability:maul` — `night` phase, 1 living player
+- Action panel: Maul — `night` phase, 1 living player.
 
 **Win condition:** Wolf parity: living wolf-team members (Collaborator included) >= living non-wolves.
 
-**Command syntax:** /act ability:maul target:<player> - the same pack vote as any wolf; second:<player> only exists on the night after the cub dies.
+**Command syntax:** Action panel: Maul - the same pack vote as any wolf; the pack picks 2 players only on the night after the cub dies.
 
 **Edge notes:** When the cub is killed the pack may maul two targets on the NEXT night only: the runtime arms cubBonusArmed once and clears it after use. The resolver reads the second victim from the payload, so pass both players in one maul call rather than two calls.
 
@@ -109,12 +109,12 @@ Team **Wolf Team (§4.1)** · alignment `wolf` · wolf-team member: yes · den a
 Team **Wolf Team (§4.1)** · alignment `wolf` · wolf-team member: yes · den access: yes · detects as Wolf: yes · apprentice-eligible: no · kill power: no
 
 **Abilities**
-- `/act ability:maul` — `night` phase, 1 living player
-- `/act ability:frame` — `night` phase, 1 living player
+- Action panel: Maul — `night` phase, 1 living player.
+- Action panel: Frame — `night` phase, 1 living player.
 
 **Win condition:** Wolf parity: living wolf-team members (Collaborator included) >= living non-wolves.
 
-**Command syntax:** /act ability:frame target:<player> - one target per night, no per-game charge.
+**Command syntax:** Action panel: Frame - pick 1 living player from the menu, one target per night, no per-game charge.
 
 **Edge notes:** The frame makes the target read as a Wolf to inspect and to a Wolf Seer sniff until Morning Start. Framing an actual Wolf changes nothing about the result. No kill power of its own; the pack maul is the kill.
 
@@ -122,12 +122,12 @@ Team **Wolf Team (§4.1)** · alignment `wolf` · wolf-team member: yes · den a
 Team **Wolf Team (§4.1)** · alignment `wolf` · wolf-team member: yes · den access: yes · detects as Wolf: yes · apprentice-eligible: no · kill power: no
 
 **Abilities**
-- `/act ability:maul` — `night` phase, 1 living player
-- `/act ability:sniff` — `night` phase, 1 living player
+- Action panel: Maul — `night` phase, 1 living player.
+- Action panel: Sniff — `night` phase, 1 living player.
 
 **Win condition:** Wolf parity: living wolf-team members (Collaborator included) >= living non-wolves.
 
-**Command syntax:** /act ability:sniff target:<player> - one target per night.
+**Command syntax:** Action panel: Sniff - pick 1 living player from the menu, one target per night.
 
 **Edge notes:** Returns the target exact role (not just Wolf / Not a Wolf): framing and detection do not apply, so a Collaborator shows as Collaborator and a Monster Hunter shows as Monster Hunter. Intel only, no kill power. A Nightmare Wolf haunt on the Wolf Seer blocks the result for that night.
 
@@ -135,13 +135,13 @@ Team **Wolf Team (§4.1)** · alignment `wolf` · wolf-team member: yes · den a
 Team **Wolf Team (§4.1)** · alignment `wolf` · wolf-team member: yes · den access: yes · detects as Wolf: yes · apprentice-eligible: no · kill power: no
 
 **Abilities**
-- `/act ability:maul` — `night` phase, 1 living player
-- `/act ability:haunt` — `night` phase, 1 living player, cooldown 2 nights
+- Action panel: Maul — `night` phase, 1 living player.
+- Action panel: Haunt — `night` phase, 1 living player, cooldown 2 nights.
 - Default config: `{"cooldownNights": 1}`
 
 **Win condition:** Wolf parity: living wolf-team members (Collaborator included) >= living non-wolves.
 
-**Command syntax:** /act ability:haunt target:<player> - roleblocks the target for that night, 1-night cooldown.
+**Command syntax:** Action panel: Haunt - pick 1 living player from the menu; roleblocks the target for that night, 1-night cooldown.
 
 **Edge notes:** Cooldown is 1 night (the following night is skipped, usable every 2 nights): after a haunt on night N the next allowed night is N+2, so consecutive haunts are refused with "on cooldown (usable every 2 nights)". Repeating haunt in the same night replaces the target instead of burning the cooldown. Blocked abilities resolve with no result (for example "haunted - no result").
 
@@ -149,13 +149,13 @@ Team **Wolf Team (§4.1)** · alignment `wolf` · wolf-team member: yes · den a
 Team **Wolf Team (§4.1)** · alignment `wolf` · wolf-team member: yes · den access: yes · detects as Wolf: yes · apprentice-eligible: no · kill power: yes
 
 **Abilities**
-- `/act ability:maul` — `night` phase, 1 living player
-- `/act ability:infect` — `night` phase, 1 living player, once per game
+- Action panel: Maul — `night` phase, 1 living player.
+- Action panel: Infect — `night` phase, 1 living player, once per game.
 - Default config: `{"usesPerGame": 1, "doubleAgentMason": false}`
 
 **Win condition:** Wolf parity: living wolf-team members (Collaborator included) >= living non-wolves.
 
-**Command syntax:** /act ability:infect target:<player> - once per game, replaces that night pack maul.
+**Command syntax:** Action panel: Infect - pick 1 living player from the menu; once per game, replaces that night's pack maul.
 
 **Edge notes:** The victim is converted to Wolf instead of dying; no heal or ward stops it — an armed trap cancels it and kills the Alpha. You cannot infect a Wolf or the Traitor Wolf, but a Collaborator can still be converted. Infecting a Mason revokes #mason-lodge unless Double-Agent Mode is on. An infected Insurance Fraudster loses its neutral win. **Any infection attempt that fails to convert** - the Monster Hunter fighting it off, a haunt block on the Alpha, an invalid or dead target, or other failures - **resets/refunds the charge**, so the Alpha may attempt infection again later; only a successful conversion spends it. The existing trap behavior remains: an armed trap cancels the infection and kills the Alpha.
 
@@ -163,13 +163,13 @@ Team **Wolf Team (§4.1)** · alignment `wolf` · wolf-team member: yes · den a
 Team **Wolf Team (§4.1)** · alignment `wolf` · wolf-team member: yes · den access: yes · detects as Wolf: yes · apprentice-eligible: no · kill power: no
 
 **Abilities**
-- `/act ability:maul` — `night` phase, 1 living player
-- `/act ability:silence` — `night` phase, 1 living player, cooldown 3 nights
+- Action panel: Maul — `night` phase, 1 living player.
+- Action panel: Silence — `night` phase, 1 living player, cooldown 3 nights.
 - Default config: `{"cooldownNights": 2}`
 
 **Win condition:** Wolf parity: living wolf-team members (Collaborator included) >= living non-wolves.
 
-**Command syntax:** /act ability:silence target:<player> - one target per use, 2-night cooldown.
+**Command syntax:** Action panel: Silence - pick 1 living player from the menu; one target per use, 2-night cooldown.
 
 **Edge notes:** The target loses SendMessages in #village-square for the next Day and cannot /rumor, but keeps their hanging vote. Cooldown is 2 nights (the two following nights are skipped, usable every 3 nights): after a silence on night N the next allowed night is N+3. Repeating silence in the same night replaces the target instead of burning the cooldown.
 
@@ -177,27 +177,27 @@ Team **Wolf Team (§4.1)** · alignment `wolf` · wolf-team member: yes · den a
 Team **Wolf Team (§4.1)** · alignment `wolf` · wolf-team member: yes · den access: yes · detects as Wolf: yes · apprentice-eligible: no · kill power: no
 
 **Abilities**
-- `/act ability:maul` — `night` phase, 1 living player
-- `/act ability:forge` — `night` phase, 1 living player, max 2/game
+- Action panel: Maul — `night` phase, 1 living player.
+- Action panel: Forge — `night` phase, 1 living player, max 2/game (panel pick, then role name in the pop-up form).
 - Default config: `{"chargesPerGame": 2, "mode": "replace"}`
 
 **Win condition:** Wolf parity: living wolf-team members (Collaborator included) >= living non-wolves.
 
-**Command syntax:** /act ability:forge target:<player> text:<forged role> - both options required, 2 uses per game.
+**Command syntax:** Action panel: Forge - open `/act`, choose Forge, pick the player from the menu, then enter the role name in the pop-up form that opens (free text, max 100 characters). 2 uses per game; mechanics unchanged.
 
-**Edge notes:** Mode "Replace Last Words" overwrites the victim last words if they are mauled that night; Forger mode instead hides the role as "Mangled Beyond Recognition". The third forge is refused with "has reached its limit (2/game)". Repeating the same night replaces the pending forge without spending a second charge.
+**Edge notes:** Mode "Replace Last Words" overwrites the victim last words if they are mauled that night; Forger mode instead hides the role as "Mangled Beyond Recognition". The third forge is refused with "has reached its limit (2/game)". Repeating the same night replaces the pending forge without spending a second charge. Flow in the panel: choose Forge, pick the player, then enter the role name in the pop-up form that opens (free text, max 100 characters).
 
 #### Shadow Wolf (`shadow-wolf`)
 Team **Wolf Team (§4.1)** · alignment `wolf` · wolf-team member: yes · den access: yes · detects as Wolf: yes · apprentice-eligible: no · kill power: no
 
 **Abilities**
-- `/act ability:maul` — `night` phase, 1 living player
-- `/act ability:eclipse` — `day` phase, no target, once per game
+- Action panel: Maul — `night` phase, 1 living player.
+- Action panel: Eclipse — `day` phase, no target, once per game (Confirm).
 - Default config: `{"usesPerGame": 1}`
 
 **Win condition:** Wolf parity: living wolf-team members (Collaborator included) >= living non-wolves.
 
-**Command syntax:** /act ability:eclipse - no target, Day phase only, once per game.
+**Command syntax:** Action panel: Eclipse - Day phase only, no target, press Confirm; once per game.
 
 **Edge notes:** For the current Day the hanging poll goes anonymous and every living Wolf vote counts double. At night it is refused ("can only be used during the day phase") and the second use is refused (1/game). Effect lasts one Day only.
 
@@ -207,12 +207,12 @@ Team **Wolf Team (§4.1)** · alignment `wolf` · wolf-team member: yes · den a
 Team **Neutral / Chaos (§4.3)** · alignment `solo` · wolf-team member: yes · den access: yes · detects as Wolf: yes · apprentice-eligible: no · kill power: yes
 
 **Abilities**
-- `/act ability:maul` — `night` phase, 1 living player
-- `/act ability:betray` — `night` phase, 1 living fellow Wolf, once per game from Night 2, optional
+- Action panel: Maul — `night` phase, 1 living player.
+- Action panel: Betray — `night` phase, 1 living fellow Wolf, once per game from Night 2, optional.
 
 **Win condition:** Solo win: every other Wolf is dead and Traitor Wolf is alive; the pack cannot win while Traitor Wolf lives.
 
-**Command syntax:** /act ability:maul target:<player> with the pack, plus optionally /act ability:betray target:<wolf> once per game from Night 2 - you never have to betray.
+**Command syntax:** Action panel: Maul with the pack (pick 1 living player, or Kill no one), plus optionally Action panel: Betray - pick 1 fellow Wolf from the menu, once per game from Night 2. You never have to betray.
 
 **Edge notes:** Seer and Detective read Traitor Wolf as a Wolf before betrayal and Not a Wolf after. Shares #wolf-den and the maul vote, but is excluded from wolf parity, so the Wolves cannot win while the Traitor Wolf lives. Betray is optional, once per game from Night 2: it marks one fellow Wolf, who dies at dawn as a normal kill a Doctor heal or a triggered Witch ward can block; the charge is spent on the attempt. Cannot target self; cannot betray if the role is lost or Traitor Wolf has been infected.
 
@@ -224,11 +224,11 @@ Team **Neutral / Chaos (§4.3)** · alignment `solo` · wolf-team member: yes ·
 Team **Village Team (§4.2)** · alignment `village` · wolf-team member: no · den access: no · detects as Wolf: no · apprentice-eligible: yes · kill power: no
 
 **Abilities**
-- `/act ability:inspect` — `night` phase, 1 living player
+- Action panel: Inspect — `night` phase, 1 living player.
 
 **Win condition:** Eliminate every living Wolf, including a living Traitor Wolf; a lone Collaborator does not block the win.
 
-**Command syntax:** /act ability:inspect target:<player> - one target per night.
+**Command syntax:** Action panel: Inspect - pick 1 living player from the menu, one target per night.
 
 **Edge notes:** Returns Wolf or Not a Wolf. A Collaborator reads Not a Wolf, a framed player reads Wolf, and Traitor Wolf reads Wolf before betrayal and Not a Wolf after; the Monster Hunter also reads as a Wolf. A haunt blocks the result for that night. Apprentice-eligible.
 
@@ -236,11 +236,11 @@ Team **Village Team (§4.2)** · alignment `village` · wolf-team member: no · 
 Team **Village Team (§4.2)** · alignment `village` · wolf-team member: no · den access: no · detects as Wolf: no · apprentice-eligible: yes · kill power: no
 
 **Abilities**
-- `/act ability:investigate` — `night` phase, 3 distinct living players
+- Action panel: Investigate — `night` phase, 3 distinct living players.
 
 **Win condition:** Eliminate every living Wolf, including a living Traitor Wolf.
 
-**Command syntax:** /act ability:investigate target:<player> target2:<player> target3:<player> - all three required, once per night.
+**Command syntax:** Action panel: Investigate - pick 3 distinct living players from the menus, all three required, once per night.
 
 **Edge notes:** Returns Yes only when at least one of the three detects as a Wolf, never which one. Traitor Wolf counts as a Wolf before betrayal and Not a Wolf after; the Monster Hunter also counts as a Wolf. Three distinct living players; you may include yourself. Apprentice-eligible.
 
@@ -248,12 +248,12 @@ Team **Village Team (§4.2)** · alignment `village` · wolf-team member: no · 
 Team **Village Team (§4.2)** · alignment `village` · wolf-team member: no · den access: no · detects as Wolf: no · apprentice-eligible: yes · kill power: no
 
 **Abilities**
-- `/act ability:heal` — `night` phase, 1 living player
+- Action panel: Heal — `night` phase, 1 living player.
 - Default config: `{"repeatHealAllowed": false}`
 
 **Win condition:** Eliminate every living Wolf, including a living Traitor Wolf.
 
-**Command syntax:** /act ability:heal target:<player> - one target per night.
+**Command syntax:** Action panel: Heal - pick 1 living player from the menu, one target per night.
 
 **Edge notes:** Blocks the pack maul and Traitor Wolf betray on the target (step 5); it cannot stop an Alpha infection. Healing the same target on consecutive nights needs the doctorRepeatHeal toggle; without it the resolver ignores the repeat. Apprentice-eligible.
 
@@ -261,12 +261,12 @@ Team **Village Team (§4.2)** · alignment `village` · wolf-team member: no · 
 Team **Village Team (§4.2)** · alignment `village` · wolf-team member: no · den access: no · detects as Wolf: no · apprentice-eligible: yes · kill power: yes
 
 **Abilities**
-- `/act ability:witch mode:ward` — `night` phase, 1 living player (never yourself); placing and moving the ward is free, one active ward at a time
-- `/act ability:witch mode:curse` — `night` phase, 1 living player (never yourself); spends the Witch's single charge
+- Action panel: Witch Ward — `night` phase, 1 living player (never yourself); placing and moving the ward is free, one active ward at a time.
+- Action panel: Witch Curse — `night` phase, 1 living player (never yourself); spends the Witch's single charge.
 
 **Win condition:** Eliminate every living Wolf, including a living Traitor Wolf.
 
-**Command syntax:** /act ability:witch mode:ward|curse player:<name> (or the `/act` panel) - mode `ward` places/moves the ward on a living player other than yourself; mode `curse` casts the curse on a living player other than yourself.
+**Command syntax:** Action panel: Witch - press the Ward or Curse button, then pick 1 living player (never yourself) from the menu. Ward places/moves the ward for free; Curse spends the charge.
 
 **Edge notes:** The Witch has ONE charge total. It is spent only by casting a Curse or by a Ward that actually triggers; placing and moving the Ward is free (one active ward at a time, cannot target self, movable to a new living player on a later night). Curse: night action on a living player (not self) who dies at dawn — a magic kill a Doctor heal cannot stop (unblockable). Casting Curse spends the charge and removes the Witch's own active ward. Curse deaths hide the victim's role publicly (public label: Unknown (hidden by a curse)). Ward: protects the warded player from one night kill; it does not trigger or get consumed if the Doctor already stopped that kill, and cannot stop infection/conversion (the ward stays and the Witch is told nothing). When it saves someone from a night kill, the charge is spent and the ward is removed. Only the Witch is privately told the TRUE role of the player they cursed or ward-saved (for a cursed or ward-saved Monster Hunter, that true role is Monster Hunter - a village kill, unlike a wolf maul). After the charge is spent the Witch is vanilla. The Witch receives no notification of the pack's target; ward and curse are chosen proactively each night. Apprentice-eligible.
 
@@ -274,12 +274,12 @@ Team **Village Team (§4.2)** · alignment `village` · wolf-team member: no · 
 Team **Village Team (§4.2)** · alignment `village` · wolf-team member: no · den access: no · detects as Wolf: no · apprentice-eligible: yes · kill power: yes
 
 **Abilities**
-- `/act ability:trap` — `night` phase, no target, charges from config `trapperCharges`
+- Action panel: Trap — `night` phase, no target (Confirm), charges from config `trapperCharges`.
 - Default config: `{"chargesPerGame": 1}`
 
 **Win condition:** Eliminate every living Wolf, including a living Traitor Wolf.
 
-**Command syntax:** /act ability:trap - no target; arms the trap on yourself.
+**Command syntax:** Action panel: Trap - no target; press Confirm to arm the trap on yourself.
 
 **Edge notes:** Charges come from trapperCharges (default 1 per game); with none left the resolver logs "has no charges left". An armed trap negates the maul or infection and kills one random attacking wolf. A Witch curse ignores the trap. trap is the only ability that arms on yourself; the Detective may also name themselves when investigating.
 
@@ -289,12 +289,12 @@ Team **Village Team (§4.2)** · alignment `village` · wolf-team member: no · 
 Team **Village Team (§4.2)** · alignment `village` · wolf-team member: no · den access: no · detects as Wolf: no · apprentice-eligible: yes · kill power: no
 
 **Abilities**
-- `/act ability:revive` — `night` phase, 1 dead player, once per game
+- Action panel: Revive — `night` phase, 1 dead player, once per game.
 - Default config: `{"revivesPerGame": 1}`
 
 **Win condition:** Eliminate every living Wolf, including a living Traitor Wolf.
 
-**Command syntax:** /act ability:revive target:<dead player> - once per game, night only.
+**Command syntax:** Action panel: Revive - pick 1 dead player from the menu, once per game, night only.
 
 **Edge notes:** The target must be dead ("is still alive" is refused) and returns at Morning Start. Reviving a mentor whose role was already inherited returns them as Villager. The second revive in a game is refused (1/game). Apprentice-eligible.
 
@@ -337,11 +337,11 @@ Team **Village Team (§4.2)** · alignment `village` · wolf-team member: no · 
 Team **Village Team (§4.2)** · alignment `village` · wolf-team member: no · den access: no · detects as Wolf: no · apprentice-eligible: no · kill power: yes
 
 **Abilities**
-- `/act ability:assassinate` — `any` phase, 1 living player, once per game
+- Action panel: Assassinate — `any` phase, 1 living player, once per game.
 
 **Win condition:** Eliminate every living Wolf, including a living Traitor Wolf.
 
-**Command syntax:** /act ability:assassinate target:<player> - usable in any phase, once per game.
+**Command syntax:** Action panel: Assassinate - pick 1 living player from the menu; usable in any phase, once per game.
 
 **Edge notes:** The kill is instant and the Assassin becomes a Villager afterwards. It can trigger Arsonist retaliation or the Wolf Cub bonus, and it clears the victim pending action so their vote and night action never resolve. The second assassinate is refused (1/game).
 
@@ -398,11 +398,11 @@ Team **Village Team (§4.2)** · alignment `village` · wolf-team member: no · 
 Team **Village Team (§4.2)** · alignment `village` · wolf-team member: no · den access: no · detects as Wolf: no · apprentice-eligible: no · kill power: yes
 
 **Abilities**
-- `/act ability:douse` — `night` phase, 1 living player, also usable during the day (arms the coming night)
+- Action panel: Douse — usable by day or night while alive, 1 living player (a day-time douse arms the coming night).
 
 **Win condition:** Eliminate every living Wolf, including a living Traitor Wolf. A death that takes every remaining player down can end in a Draw.
 
-**Command syntax:** /act ability:douse target:<player> - one target, usable by day or by night while alive (a day-time douse arms the coming night).
+**Command syntax:** Action panel: Douse - pick 1 living player from the menu; one target, usable by day or by night while alive (a day-time douse arms the coming night).
 
 **Edge notes:** The Arsonist keeps only one doused target at a time; a later douse overwrites the previous one. When the Arsonist dies, the living doused target dies too, and if that target is another Arsonist the effect chains. With no douse, or a dead target, there is no retaliation.
 
@@ -410,11 +410,11 @@ Team **Village Team (§4.2)** · alignment `village` · wolf-team member: no · 
 Team **Village Team (§4.2)** · alignment `village` · wolf-team member: no · den access: no · detects as Wolf: no · apprentice-eligible: no · kill power: no
 
 **Abilities** — passive resurrection; gains a night heal after returning.
-- `/act ability:heal` — `night` phase, 1 other living player, only after rising
+- Action panel: Heal — `night` phase, 1 living player.
 
 **Win condition:** Eliminate every living Wolf, including a living Traitor Wolf.
 
-**Command syntax:** Passive while dead. Once you have risen, use `/act ability:heal player:<name>` each night to heal one other living player.
+**Command syntax:** Passive while dead. Once you have risen, open `/act` each night, choose Heal, and pick one other living player from the menu.
 
 **Edge notes:** If you are killed, you rise again at the dawn three nights later. After returning you can heal one other living player each night like a Doctor (never yourself); a heal blocks the pack maul and betrayal on the target; it cannot stop an Alpha infection. Until you rise you have no night action.
 
@@ -422,24 +422,24 @@ Team **Village Team (§4.2)** · alignment `village` · wolf-team member: no · 
 Team **Village Team (§4.2)** · alignment `village` · wolf-team member: no · den access: no · detects as Wolf: yes · apprentice-eligible: no · kill power: yes (hound strike)
 
 **Abilities**
-- `/act ability:predict` (also `/predict target:<player>`) - night phase, 1 living player, each night
+- Action panel: Predict — `night` phase, 1 living player, each night.
 - `/taunt text:<message>` - day or night while alive, unlimited, 2,000-character limit only
 
 **Win condition:** Eliminate every living Wolf, including a living Traitor Wolf. Wins with the Village; not a wolf-team member and has no #wolf-den access.
 
-**Command syntax:** `/predict target:<player>` or `/act ability:predict player:<name>` each night to predict the pack's original consensus maul target; `/taunt text:<message>` to post an anonymous taunt to the wolf den as **The Hunter:** <message>.
+**Command syntax:** Action panel: Predict - open `/act`, choose Predict, and pick who the pack will maul from the menu each night; `/taunt text:<message>` to post an anonymous taunt to the wolf den as **The Hunter:** <message>.
 
-**Edge notes:** **Detects as Wolf** (glamour) to Seer `/inspect`, Detective `/investigate`, and Apprentice Seer; Wolf Seer `/sniff` returns the exact role **Monster Hunter**; Witch feedback sees the true role. **Immune to wolf attacks and infection:** he can be selected by the pack maul (including a Wolf Cub double maul) and Alpha infection, but a maul fails and he lives - the wolf den sees `Your target fought off the kill.` - and an infection fails, he is not turned - the wolf den sees `Your target fought off the infection — they cannot be turned.` - and the Alpha's infection charge is restored (a failed infection resets the charge). Traitor Wolf betray cannot target him; traps do not affect him. **Only village kills remove him:** day hang, Witch curse, Assassin instant kill, and Arsonist retaliation. If killed, the Hunt stops immediately: no posthumous hounds, and if killed by a village role earlier the same night the hounds do not land at that dawn. Death reveals Monster Hunter; no dying curse. **Prediction:** predict the pack's original consensus maul target; it counts even if a heal/ward stops that kill or a trap kills a wolf, while an infection night resets the streak instead. Correct prediction #1 in a row: the Hunter privately gets `You have their trail. (1/2).` and the wolf den sees `The Hunter has your trail. (1/2).` Correct prediction #2 in a row: the wolf den sees `The Hunter has your trail. (2/2). The hounds are loose.`, the Hunter privately gets `You have their trail. (2/2). The hounds are loose.`, and one random living wolf - any living den-access Wolf, including Traitor Wolf and infected converts; Collaborator excluded - dies at that dawn; the hound kill is unblockable, resolves before win checking, and after it lands the streak resets to 0. A wrong prediction, skipped prediction, infection night, or being haunted resets the streak to 0; the living Hunter is privately told `The trail goes cold. (0/2).` (no wolf-chat reset post). A dead Hunter gets no trail messages and no hound strike. **Taunt:** `/taunt <message>` sends an anonymous taunt to the wolf den posted exactly as `**The Hunter:** <message>`; unlimited uses (no per-night or per-game cap), works by day or night while alive, mentions/@everyone/@here are stripped, Discord's 2,000-character limit only, no presets, and no wolf-den read access is needed. Selectable in custom setups (`/game start roles:...`) like other roles.
+**Edge notes:** **Detects as Wolf** (glamour) to Seer `/inspect`, Detective `/investigate`, and Apprentice Seer; Wolf Seer `/sniff` returns the exact role **Monster Hunter**; Witch feedback sees the true role. **Immune to wolf attacks and infection:** he can be selected by the pack maul (including a Wolf Cub double maul) and Alpha infection, but a maul fails and he lives - the wolf den sees `Your target fought off the kill.` - and an infection fails, he is not turned - the wolf den sees `Your target fought off the infection — they cannot be turned.` - and the Alpha's infection charge is restored (a failed infection resets the charge). Traitor Wolf betray cannot target him; traps do not affect him. **Only village kills remove him:** day hang, Witch curse, Assassin instant kill, and Arsonist retaliation. If killed, the Hunt stops immediately: no posthumous hounds, and if killed by a village role earlier the same night the hounds do not land at that dawn. Death reveals Monster Hunter; no dying curse. **Prediction:** predict in the `/act` panel (Predict) the pack's original consensus maul target; it counts even if a heal/ward stops that kill or a trap kills a wolf, while an infection night resets the streak instead. Correct prediction #1 in a row: the Hunter privately gets `You have their trail. (1/2).` and the wolf den sees `The Hunter has your trail. (1/2).` Correct prediction #2 in a row: the wolf den sees `The Hunter has your trail. (2/2). The hounds are loose.`, the Hunter privately gets `You have their trail. (2/2). The hounds are loose.`, and one random living wolf - any living den-access Wolf, including Traitor Wolf and infected converts; Collaborator excluded - dies at that dawn; the hound kill is unblockable, resolves before win checking, and after it lands the streak resets to 0. A wrong prediction, skipped prediction, infection night, or being haunted resets the streak to 0; the living Hunter is privately told `The trail goes cold. (0/2).` (no wolf-chat reset post). A dead Hunter gets no trail messages and no hound strike. **Taunt:** `/taunt <message>` sends an anonymous taunt to the wolf den posted exactly as `**The Hunter:** <message>`; unlimited uses (no per-night or per-game cap), works by day or night while alive, mentions/@everyone/@here are stripped, Discord's 2,000-character limit only, no presets, and no wolf-den read access is needed. Selectable in custom setups (`/game start roles:...`) like other roles.
 
 #### Martyr (`martyr`)
 Team **Village Team (§4.2)** · alignment `village` · wolf-team member: no · den access: no · detects as Wolf: no · apprentice-eligible: no · kill power: no
 
 **Abilities**
-- `/act ability:martyr` - night phase, no target, once per game (confirm to activate)
+- Action panel: Martyr — `night` phase, no target, once per game (Confirm to activate).
 
 **Win condition:** Eliminate every living Wolf, including a living Traitor Wolf. Wins with the Village; detects normally (not as Wolf) and has no #wolf-den access.
 
-**Command syntax:** `/act ability:martyr` during night, no target; confirm to activate. This is a no-target self-sacrifice confirmation - the Martyr does not kill anyone or choose a target.
+**Command syntax:** Action panel: Martyr - press Confirm during night to activate; no target. This is a no-target self-sacrifice confirmation - the Martyr does not kill anyone or choose a target.
 
 **Edge notes:** One charge per game. You redirect the Wolf pack's maul that night to yourself: all pack maul target(s) that night instead hit the Martyr, and the original target(s) are spared and privately told `You were spared last night — the Martyr took the killing blow meant for you.` The charge is spent on activation even if the wolves do not maul anyone. Does **not** redirect Alpha infection (or Traitor Wolf betray); only the pack maul. If haunt-blocked, the activation fails (charge still spent) and no redirect happens. The redirected maul resolves against the Martyr normally: a Doctor heal or triggered Witch ward can save him; otherwise he dies with the maul and his role reveals as Martyr.
 
@@ -467,19 +467,19 @@ Team **Neutral / Chaos (§4.3)** · alignment `solo` · wolf-team member: no · 
 | `sniff` | Wolf Seer (Bloodhound) | night | 1 living player | — | Answer delivered privately at dawn |
 | `haunt` | Nightmare Wolf | night | 1 living player | cooldown 2 nights | Victim's night action does nothing tonight (also blocks silencer/forger/arsonist/assassin) |
 | `silence` | Silencer Wolf | night | 1 living player | cooldown 3 nights | Victim cannot speak in #village-square tomorrow; also silence-locks the Silencer role |
-| `forge` | Forger Wolf | night | 1 living player | max 2/game | Forged role/last words shown on death; default mode replace, 2 charges/game |
+| `forge` | Forger Wolf | night | 1 living player | max 2/game | Picked in the `/act` panel, then the role name is entered in the pop-up form (free text, max 100 characters); forged role/last words shown on death; default mode replace, 2 charges/game |
 | `eclipse` | Shadow Wolf | day | no target | 1/game | Wolf votes count double in today's hanging, ballot becomes anonymous |
 | `betray` | Traitor Wolf | night | 1 living fellow Wolf | once per game from Night 2, optional | Marks one fellow Wolf to die at dawn as a normal kill (may keep mauling instead); cannot target self; refused if role lost or infected; a heal or a triggered ward blocks it, and the charge is spent on the attempt |
 | `inspect` | Seer | night | 1 living player | — | Answer at dawn: Wolf / Not a Wolf (Collaborator reads Not a Wolf; Traitor Wolf reads Wolf before betrayal, Not a Wolf after) |
 | `investigate` | Detective | night | 3 distinct living players | — | Yes only if at least one of the three detects as Wolf; never which |
 | `heal` | Doctor, Jesus (after returning) | night | 1 living player | — | Blocks the wolf kill; consecutive heal on the same target refused unless doctorRepeatHeal |
-| `witch` | Witch | night | 1 living player | ward free / curse spends charge | mode ward (free placement/move, never self, one active ward) or curse (unblockable magic kill, role hidden publicly as Unknown (hidden by a curse)); one charge total, spent by a curse or a triggered ward; only the Witch learns the true role |
+| `witch` | Witch | night | 1 living player | ward free / curse spends charge | Panel Ward button (free placement/move, never self, one active ward) or Curse button (unblockable magic kill, role hidden publicly as Unknown (hidden by a curse)); one charge total, spent by a curse or a triggered ward; only the Witch learns the true role |
 | `trap` | Trapper | night | no target | config `trapperCharges` | Armed on yourself; kills 1 random attacking Wolf |
 | `revive` | Shaman | night | 1 dead player | 1/game | Returns a dead player at the next morning (restores @Alive, removes @Dead, removes #graveyard) |
 | `assassinate` | Assassin | any | 1 living player | 1/game | Instant kill any phase; then the Assassin becomes a plain Villager |
 | `douse` | Arsonist | night + day | 1 living player | day or night | One doused target at a time; when the Arsonist dies, that living target dies too (chains) |
 | `resurrect` | Jesus (passive) | dawn | self | once when killed | Rises at the dawn three nights after death; then gains a Doctor-style heal each night |
-| `predict` | Monster Hunter | night | 1 living player | each night | Predicts the pack's original consensus maul target (even if a heal/ward stops that kill or a trap kills a wolf; an infection night resets the streak). Also `/predict target:<player>` |
+| `predict` | Monster Hunter | night | 1 living player | each night | Predicts the pack's original consensus maul target (even if a heal/ward stops that kill or a trap kills a wolf; an infection night resets the streak). Picked in the `/act` panel (Predict) |
 | `martyr` | Martyr | night | no target | 1/game, spent on activation | Redirects that night's pack maul to the Martyr (not infection or betray); original target(s) are spared and privately told. A heal/ward on the Martyr can still save him; a haunt-blocked activation still spends the charge with no redirect |
 | `/taunt` | Monster Hunter | day or night | text (2,000 chars) | unlimited while alive | Posts anonymously in #wolf-den as **The Hunter:** <message>; mentions stripped; no #wolf-den read access needed |
 
@@ -492,11 +492,9 @@ Team **Neutral / Chaos (§4.3)** · alignment `solo` · wolf-team member: no · 
 - Auto-scale brackets use **weighted RNG**: the bracket fixes the team/quota contract and each slot draws from a weighted role pool (`ROLE_WEIGHTS` in `src/engine/autobalance.js`; higher weight = more likely, stronger/swingy roles carry lower weight, Villagers baseline). 4–7 players → 1 Wolf + 1 Info + 1 Protective + Villagers; 8–10 → 2 wolf-aligned (core killer + specialist), 2 Info (Seer+Detective), 1–2 Protective, 0–1 Neutral (Tanner/Arsonist/Villager slot at 9–10) + weighted utility fill; 11–13 → 3 wolf-aligned (one Alpha/Nightmare/Shadow anchor), 2 info-flex (Seer/Detective anchor plus Detective/Psychic/Apprentice), core + expanded Protective (Doctor/Witch/Trapper/Shaman/Martyr), Masons pair + weighted utility fill; 14+ → ~22–25% wolf-aligned with Traitor Wolf replacing one Wolf slot, 2 info-flex, core + expanded Protective, Masons pair (30% trio roll), weighted neutral slot + utility fill. Every game with fill slots gets at least one plain Villager; Necromancer (Medium) is deliberately weighted common (`necromancer: 75`), while swingy roles (Assassin, Drunk, Jesus) are rare. Weights can be overridden with `autoBalance(N, { weights, rng })`; role assignment to seats is shuffled after the roster is drawn.
 - Admin overrides (`/game start roles:...`) can force any lineup that passes the validation above.
 
-## 7. Commands (collapsed `/act` surface)
+## 7. Commands (GUI-only `/act` surface: 10 commands)
 
-Role powers are no longer separate slash commands. Use `/act ability:<name> [target] [target2] [target3] [player] [mode] [text]`; `ability` is optional, and bare `/act` opens your interactive action panel. The ability autocomplete only offers powers your current role can use right now (role, phase, alive, silence, cooldown, per-game limit, even-night and Wolf-Cub checks applied server-side). Admin commands: `/game`, `/config`, `/phase`, `/close`. Player social/info: `/help [role]`, `/myrole`, `/rumor`, `/lastwords`. Monster Hunter commands: `/taunt text:<message>` (unlimited while alive, day or night) and `/predict target:<player>` (also `/act ability:predict`). The full surface is 11 commands.
-
-## 8. Detailed role descriptions (pinned post and /help)
+Role powers are reached only through the interactive action panel: bare `/act` has no slash options and opens your role-tailored panel (the same panel `/myrole` attaches), and picks use select menus, buttons and Confirm - there is no typed fallback. Detective picks 3 players, Wolf Cub picks up to 2, Witch uses Ward/Curse buttons then a target, Trap/Eclipse/Martyr use Confirm, the pack can choose Kill no one, and multi-power roles switch abilities with buttons; games over 25 players use the panel's page controls. The panel works in DMs and server chat, and reminder footers read "Use /act to open the actions menu | /help for more information about the game. Works in DMs and chat." The Forger picks a player in the panel, then enters the role name in the pop-up form (free text, max 100 characters). Admin commands: `/game`, `/config`, `/phase`, `/close`. Player social/info: `/help [role]`, `/myrole`, `/rumor`, `/lastwords`. Monster Hunter: panel Predict each night, plus `/taunt text:<message>` (unlimited while alive, day or night) - the one remaining typed command. The full surface is 10 commands: /game, /phase, /close, /act, /taunt, /rumor, /lastwords, /help, /myrole, /config.
 
 `src/social/roleDescriptions.js` exports `ROLE_DETAILS` (frozen, one entry per role id plus `jesus`) and `detailedRoleDescription(roleId, { mentor })`. Each entry is 2-3 compact player-facing sentences (110-170 characters target, 190 max) covering the team and win condition, the night action, key limits and major passives, so a normal 8-10 role game fits Discord's 2000-character post cap.
 

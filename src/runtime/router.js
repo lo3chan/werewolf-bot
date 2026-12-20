@@ -10,6 +10,9 @@ import {
   ButtonStyle,
   EmbedBuilder,
   StringSelectMenuBuilder,
+  ModalBuilder,
+  TextInputBuilder,
+  TextInputStyle,
 } from 'discord.js';
 import { randomBytes } from 'node:crypto';
 import { ROLE_CHECK_BUTTON_ID } from '../discord/interactions.js';
@@ -36,6 +39,37 @@ const ANSWERED = new WeakMap();
 // original message on success, but error/refusal text has to be a fresh
 // ephemeral follow-up (editReply would overwrite the panel/menu itself).
 const UPDATE_DEFERRED = new WeakSet();
+
+// Multi-page action panels remember partial picks (Detective's three, Wolf
+// Cub's two) per player across Previous/Next and select interactions. Small,
+// TTL-pruned, and cleared whenever a panel opens, submits, or switches power.
+const PANEL_PICKS = new Map();
+const PANEL_PICK_TTL_MS = 10 * 60 * 1000;
+function pickKey(guildId, userId) { return `${guildId}:${userId}`; }
+function livePick(guildId, userId) {
+  const key = pickKey(guildId, userId);
+  const entry = PANEL_PICKS.get(key);
+  if (!entry) return null;
+  if (Date.now() - entry.ts > PANEL_PICK_TTL_MS) { PANEL_PICKS.delete(key); return null; }
+  return entry;
+}
+function picksFor(guildId, userId, ability) {
+  const entry = livePick(guildId, userId);
+  return entry && entry.ability === ability ? [...entry.ids] : [];
+}
+function picksPageFor(guildId, userId, ability) {
+  const entry = livePick(guildId, userId);
+  return entry && entry.ability === ability ? entry.page : 0;
+}
+function rememberPick(guildId, userId, ability, ids, page) {
+  PANEL_PICKS.set(pickKey(guildId, userId), { ability, ids: [...ids], page, ts: Date.now() });
+}
+function rememberPanelPage(guildId, userId, ability, page) {
+  const entry = livePick(guildId, userId);
+  const ids = entry && entry.ability === ability ? entry.ids : [];
+  PANEL_PICKS.set(pickKey(guildId, userId), { ability, ids: [...ids], page, ts: Date.now() });
+}
+function clearPicks(guildId, userId) { PANEL_PICKS.delete(pickKey(guildId, userId)); }
 
 function markAnswered(interaction) {
   if (interaction && typeof interaction === 'object') ANSWERED.set(interaction, true);
@@ -99,26 +133,6 @@ export function describeRouterError(err, { ref = null } = {}) {
     return `That can't be done in the current phase — wait for ${phaseHint}, or check \`/game menu\`.${tag}`;
   }
   return `Something went wrong on my side. Try again; if it keeps happening, give an admin this reference: \`${ref ?? 'unknown'}\`.`;
-}
-
-/**
- * Collect a command's targets from BOTH forms: the user pickers and the typed
- * `player` (single) / `players` (comma-separated) options. Discord offers no
- * member picker in some contexts, so the typed form has to be first-class.
- */
-function collectTargets(opts) {
-  const ids = [];
-  for (const key of ['target', 'first', 'second', 'third', 'target2', 'target3']) {
-    const user = opts.getUser?.(key);
-    if (user?.id) ids.push(user.id);
-  }
-  const typed = [opts.getString?.('player'), opts.getString?.('players')]
-    .filter(Boolean)
-    .join(',')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-  return { ids, names: typed };
 }
 
 /** §3 setup panel -> an ephemeral Discord payload (embed + select + toggles). */
@@ -354,7 +368,7 @@ export function createRouter({ manager, io, log = console, isAdmin = null, onCon
     return refusal;
   }
 
-  async function buildPanelFor(guildId, userId, { ability: overrideAbility = null, mode = null } = {}) {
+  async function buildPanelFor(guildId, userId, { ability: overrideAbility = null, mode = null, page = 0 } = {}) {
     const me = manager._player?.(guildId, userId);
     const game = manager._game?.(guildId);
     if (!me?.role || !game || !me.alive || game.phase === 'lobby' || game.phase === 'ended') return null;
@@ -382,6 +396,7 @@ export function createRouter({ manager, io, log = console, isAdmin = null, onCon
       ? (spec.oncePerGame ? 1 : spec.maxPerGame ?? (spec.configKey ? Number(game.settings?.config?.[spec.configKey] ?? 1) : null))
       : null;
     const maxTargets = ability === 'maul' && flags.cubBonusArmed ? 2 : 1;
+    const selectedIds = ability ? picksFor(guildId, userId, ability) : [];
     return buildActionPanel({
       roleId,
       ability,
@@ -393,7 +408,9 @@ export function createRouter({ manager, io, log = console, isAdmin = null, onCon
       limit,
       mode,
       alternates,
+      page,
       maxTargets,
+      selectedIds,
     });
   }
 
@@ -402,7 +419,7 @@ export function createRouter({ manager, io, log = console, isAdmin = null, onCon
    * panel for the caller's role (target select, confirm button, witch modes).
    * Returns the same guard messages submit() uses for missing game/dead/phase.
    */
-  async function openActPanel(interaction, { guildId, userId }, requestedAbility = null, mode = null) {
+  async function openActPanel(interaction, { guildId, userId }, requestedAbility = null, mode = null, page = 0) {
     const game = manager._game?.(guildId);
     if (!game) return ephemeral(interaction, 'No game here yet — an admin must run /game create.');
     if (game.phase === 'lobby') return ephemeral(interaction, 'The game has not started yet — the village is still gathering in the lobby.');
@@ -422,7 +439,8 @@ export function createRouter({ manager, io, log = console, isAdmin = null, onCon
         if (refusal) return ephemeral(interaction, refusal);
       }
     }
-    const panel = await buildPanelFor(guildId, userId, requestedAbility ? { ability: requestedAbility, mode } : {});
+    clearPicks(guildId, userId);
+    const panel = await buildPanelFor(guildId, userId, requestedAbility ? { ability: requestedAbility, mode, page } : { page });
     if (!panel) return ephemeral(interaction, "You are not in this game — only this round's players may act.");
     return sendPanel(interaction, panel, '');
   }
@@ -474,87 +492,6 @@ export function createRouter({ manager, io, log = console, isAdmin = null, onCon
     if (typeof interaction.update === 'function' && interaction.isFromMessage?.()) return interaction.update(body);
     if (interaction.deferred || interaction.replied) return interaction.followUp({ ...body, flags: MessageFlags.Ephemeral });
     return interaction.reply({ ...body, flags: MessageFlags.Ephemeral });
-  }
-
-  /**
-   * Shared ability dispatcher: used by the legacy per-ability branches (kept so
-   * existing callers/tests still work) and by `/act`. Everything lands in
-   * GameManager, which re-validates role, phase, targets and limits.
-   */
-  async function dispatchAbility(interaction, ability, opts, ctx) {
-    const { guildId, userId } = ctx;
-    const { ids, names } = collectTargets(opts);
-    if (ability === 'eclipse') {
-      const res = await manager.eclipse({ guildId, actorId: userId });
-      return ephemeral(interaction, res.content);
-    }
-    if (ability === 'martyr') {
-      const res = await manager.submit({ guildId, actorId: userId, ability: 'martyr', targets: [] });
-      return ephemeral(interaction, res.content);
-    }
-    if (ability === 'trap') {
-      const res = await manager.submit({ guildId, actorId: userId, ability: 'trap', targets: [] });
-      return ephemeral(interaction, res.content);
-    }
-    if (ability === 'witch') {
-      const res = await manager.submit({
-        guildId, actorId: userId, ability: 'witch', mode: opts.getString('mode'), targets: ids, targetNames: names,
-      });
-      return ephemeral(interaction, res.content);
-    }
-    if (ability === 'assassinate') {
-      let targetId = ids[0] ?? null;
-      if (!targetId && names.length) {
-        const resolved = await manager.resolveTargetNames(guildId, names);
-        if (!resolved.ok) return ephemeral(interaction, resolved.content);
-        targetId = resolved.targets[0] ?? null;
-      }
-      if (!targetId) return ephemeral(interaction, 'Pick a target or type `player:<name>`.');
-      const res = await manager.assassinate({ guildId, actorId: userId, targetId });
-      return ephemeral(interaction, res.content);
-    }
-    if (ability === 'forge') {
-      let targets = ids;
-      if (!targets.length && names.length) {
-        const resolved = await manager.resolveTargetNames(guildId, names);
-        if (!resolved.ok) return ephemeral(interaction, resolved.content);
-        targets = resolved.targets.slice(0, 1);
-      }
-      if (!targets.length) return ephemeral(interaction, 'Pick a target or type `player:<name>`.');
-      const res = await manager.submit({
-        guildId, actorId: userId, ability: 'forge', targets, text: opts.getString('text'),
-      });
-      return ephemeral(interaction, res.content);
-    }
-    if (ability === 'investigate') {
-      const res = await manager.submit({
-        guildId, actorId: userId, ability: 'investigate', targets: ids, targetNames: names,
-      });
-      return ephemeral(interaction, res.content);
-    }
-    if (ability === 'maul') {
-      // One submit, both victims. Submitting twice made the second call OVERWRITE
-      // the first (§8.3 semantics), so the primary maul target was lost.
-      const targets = [...ids];
-      for (const key of ['second', 'target2']) {
-        const u = opts.getUser?.(key);
-        if (u?.id && !targets.includes(u.id)) targets.push(u.id);
-      }
-      const res = await manager.submit({
-        guildId, actorId: userId, ability: 'maul', targets, targetNames: names,
-      });
-      return ephemeral(interaction, res.content);
-    }
-    const res = await manager.submit({
-      guildId,
-      actorId: userId,
-      ability,
-      targets: ids,
-      targetNames: names,
-      text: opts.getString?.('text') ?? null,
-      mode: opts.getString?.('mode') ?? null,
-    });
-    return ephemeral(interaction, res.content);
   }
 
   async function handleCommand(interaction) {
@@ -624,9 +561,6 @@ export function createRouter({ manager, io, log = console, isAdmin = null, onCon
     if (name === 'taunt') {
       const res = await manager.taunt({ guildId, actorId: userId, text: opts.getString('text') });
       return ephemeral(interaction, res.content);
-    }
-    if (name === 'predict') {
-      return dispatchAbility(interaction, 'predict', opts, { guildId, userId });
     }
     if (name === 'rumor') {
       const text = opts.getString('text');
@@ -704,41 +638,9 @@ export function createRouter({ manager, io, log = console, isAdmin = null, onCon
     }
 
     // --- abilities ---------------------------------------------------------
-    // `/act` is the only registered ability command; the pinned top-level
-    // `/forge` branch below stays wired to the same dispatcher.
+    // Bare /act has no options: it only opens the caller's role action panel.
     if (name === 'act') {
-      const ability = String(opts.getString('ability') ?? '').trim().toLowerCase();
-      const hasTarget = Boolean(
-        opts.getUser?.('target') || opts.getUser?.('target2') || opts.getUser?.('target3')
-        || String(opts.getString?.('player') ?? '').trim(),
-      );
-      const mode = String(opts.getString?.('mode') ?? '').trim().toLowerCase();
-      const text = String(opts.getString?.('text') ?? '').trim();
-      const hasSelection = hasTarget || Boolean(text);
-      const forgeHelp = 'Use `/act ability:forge target:<player> text:<role name>` — the menu only picks the target, so a forged role name must be typed.';
-      if (!ability) {
-        if (hasSelection) return ephemeral(interaction, 'Pick an ability, or run `/act` with no options to open your action panel.');
-        return openActPanel(interaction, { guildId, userId }, null, mode);
-      }
-      if (!ABILITIES[ability]) return ephemeral(interaction, `There is no such action as "${ability}" — check \`/act\` for what you can do.`);
-      if (ability === 'forge' && text && !hasTarget) return ephemeral(interaction, forgeHelp);
-      if (!hasSelection) {
-        const spec = ABILITIES[ability];
-        // Confirm-only powers (trap, eclipse) have nothing to pick: naming them
-        // acts immediately. Everything else opens its control panel.
-        if (spec && (spec.target === 'none' || !spec.target)) {
-          return dispatchAbility(interaction, ability, opts, { guildId, userId });
-        }
-        return openActPanel(interaction, { guildId, userId }, ability, mode);
-      }
-      return dispatchAbility(interaction, ability, opts, { guildId, userId });
-    }
-    // `/forge` as a top-level command is pinned by
-    // tests/router-hardening.test.mjs, so it stays wired to the same
-    // dispatcher; the other legacy per-ability commands are unregistered
-    // and unexercised, so they were removed.
-    if (name === 'forge') {
-      return dispatchAbility(interaction, 'forge', opts, { guildId, userId });
+      return openActPanel(interaction, { guildId, userId });
     }
 
     return ephemeral(interaction, `\`/${name}\` is not wired yet.`);
@@ -875,6 +777,21 @@ export function createRouter({ manager, io, log = console, isAdmin = null, onCon
     if (act) {
       const refusal = panelRefusal(guildId, userId, act.ability);
       if (refusal) return ephemeral(interaction, refusal);
+      if (id.startsWith('actdone:')) {
+        const picks = picksFor(guildId, userId, act.ability);
+        if (!picks.length) return ephemeral(interaction, 'Pick at least one target first.');
+        await deferUpdateFor(interaction);
+        clearPicks(guildId, userId);
+        const res = await manager.submit({ guildId, actorId: userId, ability: act.ability, targets: picks });
+        return editConfirmation(interaction, act.ability, res.content);
+      }
+      if (id.startsWith('actpage:')) {
+        rememberPanelPage(guildId, userId, act.ability, act.page);
+        await deferUpdateFor(interaction);
+        const panel = await buildPanelFor(guildId, userId, { ability: act.ability, mode: act.mode, page: act.page });
+        if (!panel) return ephemeral(interaction, 'That action is not yours.');
+        return editPanel(interaction, panel);
+      }
       if (id.startsWith('actmode:')) {
         await deferUpdateFor(interaction);
         const panel = await buildPanelFor(guildId, userId, { ability: act.ability, mode: act.mode });
@@ -893,6 +810,7 @@ export function createRouter({ manager, io, log = console, isAdmin = null, onCon
       }
       // `act:<ability>` on a button is the "Change it" link back to the panel.
       await deferUpdateFor(interaction);
+      clearPicks(guildId, userId);
       const panel = await buildPanelFor(guildId, userId, { ability: act.ability });
       if (!panel) return ephemeral(interaction, 'That action is not yours.');
       return editPanel(interaction, panel);
@@ -949,12 +867,53 @@ export function createRouter({ manager, io, log = console, isAdmin = null, onCon
     // TASK U1: action panel target select -> manager.submit, then edit the
     // ephemeral message into the confirmation with a "Change it" button.
     const act = parseActionComponent(id);
+    if (act && id.startsWith('actadd:')) {
+      const userId = interaction.user.id;
+      const refusal = panelRefusal(guildId, userId, act.ability);
+      if (refusal) return ephemeral(interaction, refusal);
+      const values = (interaction.values ?? []).map(String).filter(Boolean);
+      if (!values.length) return ephemeral(interaction, 'Pick a target first.');
+      const current = picksFor(guildId, userId, act.ability);
+      const merged = Array.from(new Set([...current, ...values]));
+      const need = act.ability === 'investigate' ? 3 : 2;
+      if (merged.length >= need) {
+        await deferUpdateFor(interaction);
+        clearPicks(guildId, userId);
+        const res = await manager.submit({
+          guildId, actorId: userId, ability: act.ability, targets: merged.slice(0, need),
+        });
+        return editConfirmation(interaction, act.ability, res.content);
+      }
+      const page = picksPageFor(guildId, userId, act.ability);
+      rememberPick(guildId, userId, act.ability, merged, page);
+      await deferUpdateFor(interaction);
+      const panel = await buildPanelFor(guildId, userId, { ability: act.ability, page });
+      if (!panel) return ephemeral(interaction, 'That action is not yours.');
+      return editPanel(interaction, panel);
+    }
     if (act && id.startsWith('act:')) {
       const userId = interaction.user.id;
       const refusal = panelRefusal(guildId, userId, act.ability);
       if (refusal) return ephemeral(interaction, refusal);
       if (act.ability === 'forge') {
-        return ephemeral(interaction, 'Use `/act ability:forge target:<player> text:<role name>` — the menu only picks the target, so a forged role name must be typed.');
+        const targetId = interaction.values?.[0];
+        if (!targetId) return ephemeral(interaction, 'Pick a target first.');
+        const modal = new ModalBuilder()
+          .setCustomId(`actforge:${targetId}`)
+          .setTitle('Forger Wolf — forged role')
+          .addComponents(
+            new ActionRowBuilder().addComponents(
+              new TextInputBuilder()
+                .setCustomId('forgeRole')
+                .setLabel('Role they will appear as')
+                .setStyle(TextInputStyle.Short)
+                .setRequired(true)
+                .setMaxLength(100),
+            ),
+          );
+        clearPicks(guildId, userId);
+        await interaction.showModal(modal);
+        return markAnswered(interaction);
       }
       const values = interaction.values ?? [];
       if (!values.length) return ephemeral(interaction, 'Pick a target first.');
@@ -970,6 +929,7 @@ export function createRouter({ manager, io, log = console, isAdmin = null, onCon
           mode = 'ward';
         }
       }
+      clearPicks(guildId, userId);
       const res = await manager.submit({ guildId, actorId: userId, ability: act.ability, targets, mode });
       return editConfirmation(interaction, act.ability, res.content);
     }
@@ -987,22 +947,33 @@ export function createRouter({ manager, io, log = console, isAdmin = null, onCon
     return ephemeral(interaction, 'That menu is no longer active.');
   }
 
-  async function handleAutocomplete(interaction) {
+  async function handleModalSubmit(interaction) {
+    const id = String(interaction.customId ?? '');
+    if (!id.startsWith('actforge:')) {
+      return ephemeral(interaction, 'That form is no longer active.');
+    }
+    const guildId = resolveGuildId(interaction);
+    if (!guildId) return ephemeral(interaction, 'Werewolf is not linked to a server yet — an admin must run /game create in the server first.');
+    const userId = interaction.user.id;
+    const targetId = id.slice('actforge:'.length);
+    if (!targetId) return ephemeral(interaction, 'That form is no longer active.');
+    const refusal = panelRefusal(guildId, userId, 'forge');
+    if (refusal) return ephemeral(interaction, refusal);
+    let text = '';
     try {
-      if (interaction.commandName === 'act') {
-        const guildId = resolveGuildId(interaction);
-        const userId = interaction.user?.id;
-        const focused = String(interaction.options?.getFocused?.() ?? '').toLowerCase();
-        const list = typeof manager.abilitiesFor === 'function'
-          ? (manager.abilitiesFor(guildId, userId) ?? [])
-          : [];
-        const choices = list
-          .filter((a) => String(a.name ?? '').toLowerCase().includes(focused)
-            || String(a.description ?? '').toLowerCase().includes(focused))
-          .slice(0, 25)
-          .map((a) => ({ name: `${a.name} — ${a.description}`.slice(0, 100), value: a.name }));
-        return interaction.respond(choices);
-      }
+      text = String(interaction.fields?.getTextInputValue?.('forgeRole') ?? '').trim();
+    } catch { text = ''; }
+    if (!text) return ephemeral(interaction, 'Enter the role they will appear as — the forged role cannot be empty.');
+    clearPicks(guildId, userId);
+    const res = await manager.submit({ guildId, actorId: userId, ability: 'forge', targets: [targetId], text });
+    return ephemeral(interaction, res.content);
+  }
+
+  async function handleAutocomplete(interaction) {
+    if (interaction.commandName && interaction.commandName !== 'help') {
+      try { return await interaction.respond([]); } catch { return undefined; }
+    }
+    try {
       const focused = interaction.options.getFocused() ?? '';
       return interaction.respond(autocompleteRole(focused).map((r) => ({ name: `${r.name} (${r.id})`.slice(0, 100), value: r.id })));
     } catch {
@@ -1018,6 +989,7 @@ export function createRouter({ manager, io, log = console, isAdmin = null, onCon
         if (interaction.isChatInputCommand()) return await handleCommand(interaction);
         if (interaction.isButton()) return await handleButton(interaction);
         if (interaction.isStringSelectMenu()) return await handleSelect(interaction);
+        if (typeof interaction.isModalSubmit === 'function' && interaction.isModalSubmit()) return await handleModalSubmit(interaction);
         return undefined;
       } catch (err) {
         const ref = makeRef();

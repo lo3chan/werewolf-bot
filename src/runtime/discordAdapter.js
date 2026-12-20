@@ -112,10 +112,10 @@ function toEmbed(embed) {
 }
 
 // Tiny reminder footer shown under every bot post in the game channels.
-export const ACTION_REMINDER = '-# Use `/act` to take actions | `/help` for more information about the game. Works in DMs and chat.';
+export const ACTION_REMINDER = 'Use /act to open the actions menu | /help for more information about the game. Works in DMs and chat.';
 export function withActionReminder(content) {
   const raw = String(content ?? '');
-  if (raw.includes('`/act` to take actions')) return raw;
+  if (raw.includes('Use /act to open the actions menu')) return raw;
   if (!raw.trim()) return ACTION_REMINDER;
   const room = 2000 - ACTION_REMINDER.length - 1;
   const body = raw.length > room ? raw.slice(0, room).trimEnd() : raw;

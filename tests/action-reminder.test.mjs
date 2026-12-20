@@ -5,13 +5,23 @@ import assert from 'node:assert/strict';
 
 import { ACTION_REMINDER, withActionReminder } from '../src/runtime/discordAdapter.js';
 
+// Exact pinned copy the user asked for: plain text, no subtext marker and no
+// backticks, matching README/ROLES/DEPLOY.
+const EXPECTED_REMINDER =
+  'Use /act to open the actions menu | /help for more information about the game. Works in DMs and chat.';
+
+test('ACTION_REMINDER is exactly the pinned GUI-only wording', () => {
+  assert.equal(ACTION_REMINDER, EXPECTED_REMINDER);
+  assert.ok(!ACTION_REMINDER.startsWith('-# '), 'no subtext marker');
+  assert.ok(!ACTION_REMINDER.includes('`'), 'no backticks');
+});
+
 test('appends the reminder under post content', () => {
   const out = withActionReminder('**Night 1 begins.**');
-  assert.equal(out, `**Night 1 begins.**\n${ACTION_REMINDER}`);
+  assert.equal(out, `**Night 1 begins.**\n${EXPECTED_REMINDER}`);
   assert.match(ACTION_REMINDER, /\/act/);
   assert.match(ACTION_REMINDER, /\/help/);
   assert.match(ACTION_REMINDER, /DMs and chat/i);
-  assert.ok(ACTION_REMINDER.startsWith('-#'), 'small subtext line');
 });
 
 test('does not duplicate a reminder already present', () => {
@@ -23,9 +33,9 @@ test('keeps the whole message within Discord 2000-char limit', () => {
   const long = 'x'.repeat(2500);
   const out = withActionReminder(long);
   assert.ok(out.length <= 2000);
-  assert.ok(out.endsWith(ACTION_REMINDER));
+  assert.ok(out.endsWith(EXPECTED_REMINDER));
 });
 
 test('empty content still gets the reminder', () => {
-  assert.equal(withActionReminder(''), ACTION_REMINDER);
+  assert.equal(withActionReminder(''), EXPECTED_REMINDER);
 });

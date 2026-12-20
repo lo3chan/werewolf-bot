@@ -124,16 +124,27 @@ forward-compatible needs a volume restore from backup.
    *OAuth2 user token* edit per-command role permissions - a bot token gets
    `403 Bots cannot use this endpoint` (code 20001). So:
    **Server Settings -> Integrations -> Werewolf -> Manage** and add
-   `@Werewolf Player` to `/act`, `/rumor`, `/lastwords`, `/myrole`, `/help`,
-   `/taunt` and `/predict`.
+   `@Werewolf Player` to `/act`, `/rumor`, `/lastwords`, `/myrole`, `/help` and
+   `/taunt`. There are no per-ability commands and `/act` has no slash options:
+   bare `/act` opens the interactive action panel (also attached by `/myrole`),
+   and players pick targets with select menus in DMs and server chat.
    `/game`, `/config`, `/phase` and `/close` are already hidden from anyone
    without **Manage Server** via `default_member_permissions`.
 
 ## Operating notes
 
-- **Slash commands**: 11 commands, registered once. With `GUILD_ID` set they
+- **Slash commands**: 10 commands, registered once. With `GUILD_ID` set they
   are guild-scoped (instant propagation); without it they are global (up to an
   hour to propagate).
+- **GUI-only abilities**: `/act` takes no typed options - there is no typed
+  fallback. The action panel (also attached by `/myrole`) resolves every
+  ability: players pick targets with select menus, the Detective picks 3,
+  the Wolf Cub picks up to 2, the Witch uses Ward/Curse buttons then a
+  target, Trap/Eclipse/Martyr use Confirm, the pack can choose Kill no one,
+  and multi-power roles use switch-ability buttons. In games over 25 players
+  the panel pages players with page controls. The Forger picks a player in
+  the panel, then types the role name into the pop-up form that opens.
+  `/taunt text:<message>` is the one remaining typed social command.
 - **Restart safety**: every phase transition is written to the `timers` table
   before the timer is armed. On boot overdue transitions fire immediately and
   future ones are re-armed.

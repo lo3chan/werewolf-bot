@@ -75,13 +75,26 @@ the one-time Discord-side permissions setup.
 ## Slash commands
 
 `/game` (admin), `/config` (admin), `/phase` (admin), `/close` (admin),
-`/act`, `/rumor`, `/lastwords`, `/myrole`, `/help`, `/taunt`, `/predict` (public).
+`/act`, `/rumor`, `/lastwords`, `/myrole`, `/help`, `/taunt` (public).
 
-Role abilities are reached through `/act ability:<name>`. Autocomplete only
-offers abilities the caller's current role can use in the current phase.
-`/predict` is also available as a top-level Monster Hunter command, and
-`/taunt` is a Monster Hunter-only command. Bare `/act` or `/myrole` opens the
-interactive role panel.
+`/act` has no slash options: it is the only surface for role abilities. Bare
+`/act` opens the role-tailored interactive action panel, and `/myrole` attaches
+the same panel to the role card; players pick targets with select menus (the
+Detective picks 3, the Wolf Cub picks up to 2; the Witch uses Ward/Curse
+buttons then a target; Trap, Eclipse and Martyr use Confirm; the pack can
+choose Kill no one; multi-power roles use switch-ability buttons). The old
+per-ability slash commands are gone, and the Monster Hunter now predicts
+through the `/act` panel - `/taunt text:<message>` is the one typed Monster
+Hunter (social) command left. Games with more than 25 players page through
+targets with the panel's page controls. Reminder footers read: "Use /act to
+open the actions menu | /help for more information about the game. Works in
+DMs and chat." The panel works in DMs and server chat, and the server
+re-validates role, phase, cooldowns and targets on submit.
+
+Forger Wolf flow: open `/act`, choose Forge, pick the player, then enter the
+role name in the pop-up form that opens (free text, max 100 characters). The
+mechanics are unchanged (night, 1 living target, max 2 per game, same modes
+and the repeat-same-night rule).
 
 ## Project layout
 

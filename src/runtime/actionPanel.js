@@ -2,11 +2,14 @@
 //
 // Pure payload builder: no Discord objects, no state. The router translates the
 // returned { content, select?, buttons? } into an ephemeral interaction reply,
-// and `act:*` / `actgo:*` / `actmode:*` component ids back into manager.submit.
-// The typed `player:<name>` commands remain first-class (DM fallback, overflow).
+// and `act:*` / `actgo:*` / `actmode:*` / `actpage:*` component ids back into manager.submit.
+// The panel is the only input path: selects are built from the candidate
+// list (so they work in DMs too), long lists paginate with Previous/Next
+// buttons, and the Forger's role name comes from a modal.
 
 import { getRole, canAlphaInfectTarget } from '../engine/roles.js';
 import { KILL_NO_ONE_ID, KILL_NO_ONE_LABEL } from '../discord/polls.js';
+import { sanitizeEcho } from '../social/safetext.js';
 
 /** ability -> panel control kind. Must cover every key in game.js ABILITIES. */
 export const ABILITY_PANEL = Object.freeze({
@@ -76,6 +79,7 @@ export function abilityForRole(roleId) {
  *   act:<ability>              target select (or the "Change it" reopen button)
  *   actgo:<ability>            confirm button (trap, eclipse)
  *   actmode:<ability>:<ward|curse>  witch mode button
+ *   actpage:<ability>:<ward|curse|->:<n>  pagination button (page n)
  */
 export function parseActionComponent(customId) {
   const id = String(customId ?? '');
@@ -85,6 +89,12 @@ export function parseActionComponent(customId) {
   if (m) return { ability: m[1], mode: null };
   m = /^actmode:([a-z][a-z-]*):(ward|curse)$/.exec(id);
   if (m) return { ability: m[1], mode: m[2] };
+  m = /^actadd:([a-z][a-z-]*)$/.exec(id);
+  if (m) return { ability: m[1], mode: null };
+  m = /^actdone:([a-z][a-z-]*)$/.exec(id);
+  if (m) return { ability: m[1], mode: null };
+  m = /^actpage:([a-z][a-z-]*):(ward|curse|-):(\d+)$/.exec(id);
+  if (m) return { ability: m[1], mode: m[2] === '-' ? null : m[2], page: Number(m[3]) };
   return null;
 }
 
@@ -181,7 +191,12 @@ function pendingSummary(pending, names) {
   const ids = pendingIds(pending);
   const mode = pendingMode(pending);
   if (!ids.length && !mode) return null;
-  const who = ids.map((id) => (String(id) === KILL_NO_ONE_ID ? KILL_NO_ONE_LABEL : (names?.[id] ?? `<@${id}>`))).join(', ');
+  const who = ids.map((id) => {
+    if (String(id) === KILL_NO_ONE_ID) return KILL_NO_ONE_LABEL;
+    const name = names?.[id];
+    if (name != null) return sanitizeEcho(String(name).replace(/\s+/g, ' '), 80);
+    return /^\d{15,25}$/.test(String(id)) ? `<@${id}>` : `Player ${sanitizeEcho(id, 8)}`;
+  }).join(', ');
   if (mode && who) return `${mode}: ${who}`;
   return mode || who;
 }
@@ -210,6 +225,8 @@ export function buildActionPanel({
   mode = null,
   alternates = [],
   maxTargets = 1,
+  page = 0,
+  selectedIds = [],
   disabledReason = null,
 } = {}) {
   const baseRole = String(roleId ?? 'passive').split(':')[0];
@@ -226,6 +243,38 @@ export function buildActionPanel({
       style: 'Secondary',
     }));
   const withAlts = (buttons = []) => [...buttons, ...altButtons].slice(0, 5);
+
+  // Pagination: a select menu holds at most 25 options, so longer candidate
+  // lists are walked page by page with Previous/Next buttons. Every eligible
+  // player is on some page; switching pages re-renders this panel in place.
+  const PAGE_SIZE = 25;
+  const witchModeForPage = (() => {
+    let m = mode ?? pendingMode(pending) ?? 'ward';
+    if (m === 'save') m = 'ward';
+    if (m === 'kill') m = 'curse';
+    return m === 'ward' || m === 'curse' ? m : 'ward';
+  })();
+  const rowsFor = (buttons) => {
+    let rows = 0;
+    let inRow = 0;
+    for (const b of buttons) {
+      if (b.newRow && inRow > 0) { rows += 1; inRow = 0; }
+      inRow += 1;
+      if (inRow === 5) { rows += 1; inRow = 0; }
+    }
+    return rows + (inRow > 0 ? 1 : 0);
+  };
+  // Drop trailing buttons (the switch-power buttons go last) rather than
+  // ever exceeding the row budget: Discord allows 5 rows per message and
+  // the select menu itself occupies one of them when present.
+  const fitButtons = (buttons, maxRows) => {
+    const out = [];
+    for (const b of buttons) {
+      if (rowsFor([...out, b]) > maxRows) break;
+      out.push(b);
+    }
+    return out;
+  };
 
   const lines = [];
   if (!ability || kind === 'none') {
@@ -252,17 +301,29 @@ export function buildActionPanel({
     return { content: lines.join('\n').slice(0, 2000) };
   }
   if (ability === 'forge') {
-    lines.push('Forged role name: the target menu does not submit — use `/act ability:forge target:<player> text:<role>` to send the forge.');
+    lines.push('Pick the target below, then enter the role they will appear as in the form that opens.');
   }
 
   const candidates = candidateList(players, ability);
   const pendingSet = new Set(pendingIds(pending));
-  const cap = 25;
-  if (candidates.length > cap) {
-    lines.push('More than 25 players are eligible — the menu shows the first 25; use `player:<name>` for anyone else.');
+  const pageCount = Math.max(1, Math.ceil(candidates.length / PAGE_SIZE));
+  const requestedPage = Number.isFinite(Number(page)) ? Math.trunc(Number(page)) : 0;
+  const safePage = Math.min(Math.max(requestedPage, 0), pageCount - 1);
+  const pageStart = safePage * PAGE_SIZE;
+  const pageCandidates = candidates.slice(pageStart, pageStart + PAGE_SIZE);
+  if (candidates.length > PAGE_SIZE) {
+    lines.push(`Showing players ${pageStart + 1}-${pageStart + pageCandidates.length} of ${candidates.length} (page ${safePage + 1} of ${pageCount}). Use Previous and Next to browse everyone.`);
+  }
+  const pageButtons = [];
+  if (kind === 'target' || kind === 'targets3' || kind === 'witch') {
+    const modePart = ability === 'witch' ? witchModeForPage : '-';
+    if (safePage > 0) pageButtons.push({ customId: `actpage:${ability}:${modePart}:${safePage - 1}`, label: 'Previous', style: 'Secondary' });
+    if (safePage < pageCount - 1) pageButtons.push({ customId: `actpage:${ability}:${modePart}:${safePage + 1}`, label: 'Next', style: 'Secondary' });
   }
 
-  const selectOptions = (valFn) => candidates.slice(0, cap).map((p) => ({
+  const chosen = (Array.isArray(selectedIds) ? selectedIds : []).map(String).filter(Boolean);
+  const chosenSet = new Set(chosen);
+  const selectOptions = (valFn, pool = pageCandidates) => pool.map((p) => ({
     label: optionLabel(p.userId, names),
     value: valFn(p.userId),
     default: pendingSet.has(p.userId),
@@ -274,18 +335,42 @@ export function buildActionPanel({
       buttons: withAlts([
         { customId: `actgo:${ability}`, label: CONFIRM_LABEL[ability] ?? 'Confirm', style: 'Danger' },
       ]),
+      page: safePage,
+      pageCount,
     };
   }
 
   if (kind === 'targets3') {
     if (candidates.length < 3) {
-      lines.push('Not enough eligible players for a three-player reading yet — use `player:<name>` if needed.');
-      const out = { content: lines.join('\n').slice(0, 2000) };
+      lines.push('Not enough eligible players for a three-player reading yet.');
+      const out = { content: lines.join('\n').slice(0, 2000), page: safePage, pageCount };
       if (altButtons.length) out.buttons = altButtons;
+      return out;
+    }
+    if (pageCount > 1) {
+      // Multi-page three-pick: choose one player per selection; the router
+      // remembers picks across pages and submits on the third.
+      const visible = pageCandidates.filter((p) => !chosenSet.has(String(p.userId)));
+      if (chosen.length) lines.push(`Selected so far: ${chosen.map((id) => optionLabel(id, names)).join(', ')} (${chosen.length}/3).`);
+      lines.push('Choose three players one at a time; Previous and Next keep your picks.');
+      const out = { content: lines.join('\n').slice(0, 2000), page: safePage, pageCount };
+      if (visible.length) {
+        out.select = {
+          customId: `actadd:${ability}`,
+          placeholder: `Pick player ${Math.min(3, chosen.length + 1)} of 3`,
+          minValues: 1,
+          maxValues: 1,
+          options: selectOptions((id) => String(id), visible),
+        };
+      }
+      const buttons = fitButtons([...pageButtons, ...altButtons], 4);
+      if (buttons.length) out.buttons = buttons;
       return out;
     }
     const out = {
       content: lines.join('\n').slice(0, 2000),
+      page: safePage,
+      pageCount,
       select: {
         customId: `act:${ability}`,
         placeholder: 'Pick exactly three living players',
@@ -294,17 +379,15 @@ export function buildActionPanel({
         options: selectOptions((id) => String(id)),
       },
     };
-    if (altButtons.length) out.buttons = altButtons;
+    const buttons = fitButtons([...pageButtons, ...altButtons], 4);
+    if (buttons.length) out.buttons = buttons;
     return out;
   }
 
   if (kind === 'witch') {
-    let activeMode = mode ?? pendingMode(pending) ?? 'ward';
-    if (activeMode === 'save') activeMode = 'ward';
-    if (activeMode === 'kill') activeMode = 'curse';
-    if (activeMode !== 'ward' && activeMode !== 'curse') activeMode = 'ward';
+    const activeMode = witchModeForPage;
     lines.push('One charge per game: placing or moving a ward is free; a triggered ward or a curse spends it. A curse cannot be blocked and hides the victim role publicly.');
-    const buttons = withAlts([
+    const buttons = fitButtons([
       {
         customId: 'actmode:witch:ward',
         label: 'Place / move ward',
@@ -315,14 +398,18 @@ export function buildActionPanel({
         label: 'Cast curse (spends charge)',
         style: activeMode === 'curse' ? 'Danger' : 'Secondary',
       },
-    ]);
+      ...pageButtons,
+      ...altButtons,
+    ], 4);
     if (!candidates.length) {
-      lines.push('No eligible target yet — use `player:<name>` if needed.');
-      return { content: lines.join('\n').slice(0, 2000), buttons };
+      lines.push('No eligible target yet.');
+      return { content: lines.join('\n').slice(0, 2000), buttons, page: safePage, pageCount };
     }
     return {
       content: lines.join('\n').slice(0, 2000),
       buttons,
+      page: safePage,
+      pageCount,
       select: {
         customId: 'act:witch',
         placeholder: activeMode === 'curse' ? 'Target to curse' : 'Target to ward',
@@ -335,17 +422,45 @@ export function buildActionPanel({
 
   if (kind === 'target') {
     if (!candidates.length) {
-      lines.push('No eligible target right now — use `player:<name>` if needed.');
-      const out = { content: lines.join('\n').slice(0, 2000) };
+      lines.push('No eligible target right now.');
+      const out = { content: lines.join('\n').slice(0, 2000), page: safePage, pageCount };
       if (altButtons.length) out.buttons = altButtons;
       return out;
     }
     const rawMax = Number(maxTargets);
     const requestedMax = Number.isFinite(rawMax) ? Math.trunc(rawMax) : 1;
-    const maxT = Math.max(1, Math.min(requestedMax, candidates.length, 25));
+    if (pageCount > 1 && requestedMax > 1) {
+      // Multi-page two-target pick: choose one per selection and confirm, or
+      // let the second pick auto-submit. Picks survive Previous/Next.
+      const visible = pageCandidates.filter((p) => !chosenSet.has(String(p.userId)));
+      if (chosen.length) lines.push(`Selected so far: ${chosen.map((id) => optionLabel(id, names)).join(', ')} (${chosen.length}/${requestedMax}).`);
+      lines.push(`Pick up to ${requestedMax} targets one at a time; Previous and Next keep your picks.`);
+      const out = { content: lines.join('\n').slice(0, 2000), page: safePage, pageCount };
+      if (visible.length) {
+        out.select = {
+          customId: `actadd:${ability}`,
+          placeholder: `Pick target ${Math.min(requestedMax, chosen.length + 1)} of up to ${requestedMax}`,
+          minValues: 1,
+          maxValues: 1,
+          options: selectOptions((id) => String(id), visible),
+        };
+      }
+      const done = chosen.length
+        ? [{ customId: `actdone:${ability}`, label: 'Confirm picks', style: 'Success' }]
+        : [];
+      const critical = ability === 'maul' && !chosen.length
+        ? [{ customId: 'actgo:maul', label: 'Kill no one', style: 'Success' }]
+        : [];
+      const buttons = fitButtons([...done, ...pageButtons, ...critical, ...altButtons], 4);
+      if (buttons.length) out.buttons = buttons;
+      return out;
+    }
+    const maxT = Math.max(1, Math.min(requestedMax, candidates.length, pageCandidates.length));
     if (maxT > 1) lines.push(`Pick up to **${maxT} targets** (the menu allows ${maxT} selections).`);
     const out = {
       content: lines.join('\n').slice(0, 2000),
+      page: safePage,
+      pageCount,
       select: {
         customId: `act:${ability}`,
         placeholder: ability === 'revive'
@@ -356,10 +471,11 @@ export function buildActionPanel({
         options: selectOptions((id) => String(id)),
       },
     };
-    const targetButtons = ability === 'maul'
-      ? [...altButtons, { customId: 'actgo:maul', label: 'Kill no one', style: 'Success', newRow: true }]
-      : altButtons;
-    if (targetButtons.length) out.buttons = targetButtons;
+    const critical = ability === 'maul'
+      ? [{ customId: 'actgo:maul', label: 'Kill no one', style: 'Success', newRow: true }]
+      : [];
+    const buttons = fitButtons([...pageButtons, ...critical, ...altButtons], 4);
+    if (buttons.length) out.buttons = buttons;
     return out;
   }
 

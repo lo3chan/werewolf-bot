@@ -96,7 +96,7 @@ describe('role card primer', () => {
     }
   });
 
-  it('the brief table covers every engine role and matches the command surface', () => {
+  it('the brief table covers every engine role and matches the 10-command surface', () => {
     const roles = Object.keys(ROLES);
     for (const roleId of roles) {
       assert.ok(ROLE_BRIEFS[roleId], `${roleId} has no player-facing brief`);
@@ -110,10 +110,13 @@ describe('role card primer', () => {
     assert.deepEqual(Object.keys(ROLE_BRIEFS).filter((k) => !roles.includes(k)), [], 'briefs for roles that do not exist');
   });
 
-  it('a command role shows the exact syntax in inline code; a passive role says so', () => {
+  it('a command role shows bare /act panel guidance in inline code; a passive role says so', () => {
     const h = harness();
     const doctor = h.manager._roleCard('doctor', {}, {});
-    assert.ok(doctor.includes('**Your command:** `/act ability:heal player:<player>`'), 'doctor command is not in inline code');
+    assert.ok(doctor.includes('**Your command:** `/act`'), 'doctor command must point at the bare /act panel in inline code');
+    assert.match(doctor, /open the action panel and pick your target there/);
+    assert.doesNotMatch(doctor, /ability:/, 'role card must not document typed ability syntax');
+    assert.doesNotMatch(doctor, /player:</, 'role card must not document typed player syntax');
     const villager = h.manager._roleCard('villager', {}, {});
     assert.ok(villager.includes('**Your move:**'), 'a passive role must say it has no night action');
     assert.ok(!villager.includes('**Your command:**'), 'a passive role must not show a command');
@@ -121,6 +124,29 @@ describe('role card primer', () => {
     // A dealt apprentice carries the mentor in its role id ("apprentice:seer").
     assert.ok(h.manager._roleCard('apprentice:seer', { u9: 'seer' }, {}).includes('Your mentor: <@u9>'), 'apprentice must name the mentor');
     assert.ok(!h.manager._roleCard('seer', { u9: 'seer' }, {}).includes('Your mentor:'), 'only the apprentice gets a mentor line');
+  });
+
+  it('role briefs are GUI-only: every command brief points at bare /act, none documents typed syntax or deleted commands', () => {
+    for (const [roleId, brief] of Object.entries(ROLE_BRIEFS)) {
+      const text = `${brief.blurb} ${brief.command ?? ''}`;
+      assert.doesNotMatch(text, /ability:/, `${roleId} brief documents typed ability syntax`);
+      assert.doesNotMatch(text, /\/act\s+(ability|player|mode|target):/, `${roleId} brief documents typed /act options`);
+      assert.doesNotMatch(text, /player:<name>/, `${roleId} brief documents typed player:<name>`);
+      assert.doesNotMatch(text, /\/predict\b/, `${roleId} brief documents the deleted /predict command`);
+      assert.doesNotMatch(text, /\/forge\b/, `${roleId} brief documents the deleted /forge command`);
+      if (!brief.command) continue;
+      // Hunter pairs /act Predict with the real /taunt slash command; every
+      // other command brief is the bare /act panel instruction.
+      if (roleId === 'monster-hunter') {
+        assert.match(brief.command, /^\/act - choose Predict, or \/taunt text:<message>$/);
+        continue;
+      }
+      assert.match(brief.command, /^\/act(?:\s|$)/, `${roleId} brief command must start with bare /act`);
+    }
+    // Panel-only abilities named in the briefs that used to be slash commands.
+    assert.match(roleBrief('monster-hunter').command, /choose Predict/);
+    assert.match(roleBrief('forger-wolf').command, /choose Forge.*pop-up form/);
+    assert.equal(roleBrief('villager').command, null, 'passive roles have no command brief');
   });
 
   it('every Start DM carries the primer', async () => {

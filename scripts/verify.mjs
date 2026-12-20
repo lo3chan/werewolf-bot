@@ -140,7 +140,7 @@ console.log(`\nverify: ${checks} checks passed (part 1: narrator/social)`);
 // test-suite green, secrecy audit, narrator tier constants. Additive only.
 
 // Spec abilities (§4.1-4.3). None of these is a slash command of its own since
-// the surface collapse: each is reached through `/act ability:<name>`.
+// the surface collapse: each is reached through the `/act` panel.
 const SPEC_COMMANDS = [
   // §4.1 wolf team
   'maul', 'frame', 'sniff', 'haunt', 'infect', 'silence', 'forge', 'eclipse',
@@ -152,12 +152,12 @@ const SPEC_COMMANDS = [
   'predict', 'martyr',
 ];
 // The complete registered slash surface: the collapsed ability command, the
-// social/role commands and the admin extensions (/phase, /close). taunt/predict
-// are Monster Hunter player commands (predict also via /act ability:predict).
-const SURFACE_COMMANDS = ['game', 'phase', 'close', 'config', 'act', 'rumor', 'lastwords', 'help', 'myrole', 'taunt', 'predict'];
-ok('COMMAND_NAMES covers the 11-command surface', SURFACE_COMMANDS.every((c) => COMMAND_NAMES.includes(c)));
+// social/role commands and the admin extensions (/phase, /close). taunt is
+// the typed social command; predict is only reachable through the /act panel.
+const SURFACE_COMMANDS = ['game', 'phase', 'close', 'config', 'act', 'rumor', 'lastwords', 'help', 'myrole', 'taunt'];
+ok('COMMAND_NAMES covers the 10-command surface', SURFACE_COMMANDS.every((c) => COMMAND_NAMES.includes(c)));
 ok(
-  'COMMAND_NAMES has no extras beyond the 11-command surface',
+  'COMMAND_NAMES has no extras beyond the 10-command surface',
   COMMAND_NAMES.every((c) => SURFACE_COMMANDS.includes(c)),
 );
 ok('COMMAND_NAMES has no duplicates', new Set(COMMAND_NAMES).size === COMMAND_NAMES.length);
@@ -169,9 +169,9 @@ ok(
 );
 {
   const builtNames = (await import('../src/runtime/commands.js')).buildCommands().map((c) => c.toJSON().name);
-  // /predict is an approved top-level Monster Hunter command (not a legacy
-  // per-ability command): it stays dispatchable through /act as well.
-  const DIRECT_ABILITY_COMMANDS = new Set(['predict']);
+// No ability is a top-level slash command any more: predict included —
+// it is only reachable as a power inside the /act action panel.
+  const DIRECT_ABILITY_COMMANDS = new Set();
   ok(
     'no ability name is registered as its own slash command',
     SPEC_COMMANDS.every((a) => DIRECT_ABILITY_COMMANDS.has(a) || (!COMMAND_NAMES.includes(a) && !builtNames.includes(a))),
@@ -288,17 +288,35 @@ ok(
     const j = c.toJSON();
     return typeof j.description === 'string' && j.description.length > 0 && j.description.length <= 100;
   }));
-  // The per-ability builders are gone; their guarantees live on the `/act`
-  // options (typed names, three targets, witch mode, forger text) and the
-  // router's ability dispatcher with role-filtered autocomplete.
+  // The per-ability builders are gone and /act itself takes no options: bare
+  // /act opens the role action panel (the Forger's role name arrives via a
+  // modal); /help keeps the only autocomplete on the surface (role names).
   const cmdsSrc = fs.readFileSync(path.join(repoRoot, 'src/runtime/commands.js'), 'utf8');
   const routerSrc = fs.readFileSync(path.join(repoRoot, 'src/runtime/router.js'), 'utf8');
-  ok('/act carries the ability + target options for every ability shape',
-    /setName\('act'\)/.test(cmdsSrc) && /setAutocomplete\(true\)/.test(cmdsSrc) &&
-      ['ability', 'target', 'target2', 'target3', 'player', 'mode', 'text']
-        .every((o) => new RegExp(`setName\\('${o}'\\)`).test(cmdsSrc)));
-  ok('/act routes through the ability dispatcher with role-filtered autocomplete',
-    /name === 'act'/.test(routerSrc) && /dispatchAbility\(interaction, ability/.test(routerSrc) && /abilitiesFor/.test(routerSrc));
+  const actJson = buildCommands().map((c) => c.toJSON()).find((c) => c.name === 'act');
+  ok('/act has zero options and the panel description',
+    actJson && actJson.description === 'Open your role action panel' && (actJson.options ?? []).length === 0);
+  ok('/act opens the panel; no typed ability dispatch or /act autocomplete remains',
+    /name === 'act'/.test(routerSrc) && /openActPanel\(interaction/.test(routerSrc)
+      && !/dispatchAbility/.test(routerSrc) && !/commandName === 'act'/.test(routerSrc)
+      && /autocompleteRole/.test(routerSrc));
+  {
+    const { ACTION_REMINDER } = await import('../src/runtime/discordAdapter.js');
+    ok('ACTION_REMINDER is the GUI-only wording',
+      ACTION_REMINDER === 'Use /act to open the actions menu | /help for more information about the game. Works in DMs and chat.');
+  }
+  ok('router handles Forger modal submits (actforge:) via showModal',
+    /isModalSubmit\(\)/.test(routerSrc) && /handleModalSubmit/.test(routerSrc)
+      && /actforge:/.test(routerSrc) && /showModal/.test(routerSrc)
+      && /forgeRole/.test(routerSrc));
+  {
+    const runtimeDir = path.join(repoRoot, 'src/runtime');
+    const stale = fs.readdirSync(runtimeDir)
+      .filter((f) => f.endsWith('.js'))
+      .filter((f) => fs.readFileSync(path.join(runtimeDir, f), 'utf8').includes('/act ability:'));
+    ok('no stale typed /act ability syntax remains in src/runtime', stale.length === 0);
+    if (stale.length) console.log(`stale files:\n${stale.join('\n')}`);
+  }
 
   for (const f of ['src/runtime/game.js', 'src/runtime/router.js', 'src/runtime/discordAdapter.js', 'src/runtime/scheduler.js', 'src/runtime/commands.js']) {
     ok(`execution layer present: ${f}`, fs.existsSync(path.join(repoRoot, f)));
@@ -502,12 +520,14 @@ ok(
     && /editMessage\('wolf-den'/.test(game)
     && /packMessageId: null/.test(game)
     && fs.existsSync(path.join(repoRoot, 'tests/pack-vote.test.mjs')));
-  ok('targets can be typed as a name, and the ballot uses display names',
-    /setName\('player'\)/.test(read('src/runtime/commands.js'))
-    && /collectTargets/.test(read('src/runtime/router.js'))
-    && /_resolveTargetNames/.test(game)
-    && /async displayNames\(/.test(adapter)
-    && fs.existsSync(path.join(repoRoot, 'tests/targets.test.mjs')));
+  ok('targets are picked in the GUI panel (pagination + Forger modal), never typed',
+    /actpage:/.test(read('src/runtime/actionPanel.js'))
+    && /pageCount/.test(read('src/runtime/actionPanel.js'))
+    && /showModal/.test(read('src/runtime/router.js'))
+    && /isModalSubmit/.test(read('src/runtime/router.js'))
+    && !/collectTargets/.test(read('src/runtime/router.js'))
+    && !/_resolveTargetNames/.test(game)
+    && /async displayNames\(/.test(adapter));
   ok('every role card carries the shared how-to-play primer',
     /export function howToPlay\(settings = \{\}/.test(game)
     && /howToPlay\(settings/.test(game)

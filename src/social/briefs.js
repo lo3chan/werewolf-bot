@@ -24,17 +24,17 @@ const TEAM_LABEL = {
 };
 
 /**
- * roleId -> { team, blurb, command }. `command` is the literal syntax (rendered
+ * roleId -> { team, blurb, command }. `command` is the GUI instruction for the /act panel (rendered
  * in inline code) or null for a passive role.
  */
 export const ROLE_BRIEFS = {
   wolf: {
     blurb: 'You are a wolf. Each night the pack chooses one victim together; by day you blend in and steer the hanging.',
-    command: '/act ability:maul player:<player>',
+    command: '/act - choose Maul',
   },
   'wolf-cub': {
     blurb: 'You are a wolf. If the village kills you, the pack gets two victims the following night.',
-    command: '/act ability:maul player:<player>',
+    command: '/act - choose Maul',
   },
   collaborator: {
     blurb: 'You are on the wolves\' side but you pass as a villager. You know who the wolves are, and by day you vote with them.',
@@ -42,59 +42,59 @@ export const ROLE_BRIEFS = {
   },
   'wolf-shaman': {
     blurb: 'You are a wolf. Each night you can make one player look like a wolf to anyone checking.',
-    command: '/act ability:frame player:<player>',
+    command: '/act - choose Frame',
   },
   'wolf-seer': {
     blurb: 'You are a wolf. Each night you can learn exactly which role one player has.',
-    command: '/act ability:sniff player:<player>',
+    command: '/act - choose Sniff',
   },
   'nightmare-wolf': {
     blurb: 'You are a wolf. Each night you can block one player, so whatever they tried does nothing.',
-    command: '/act ability:haunt player:<player>',
+    command: '/act - choose Haunt',
   },
   'alpha-wolf': {
     blurb: 'You are a wolf. Once per game you can turn the pack\'s victim into a wolf instead of killing them.',
-    command: '/act ability:infect player:<player>',
+    command: '/act - choose Infect',
   },
   'silencer-wolf': {
     blurb: 'You are a wolf. Each night you can silence one player, so they cannot speak during the next day.',
-    command: '/act ability:silence player:<player>',
+    command: '/act - choose Silence',
   },
   'forger-wolf': {
     blurb: 'You are a wolf. Twice per game you can decide what role a dead player is revealed as.',
-    command: '/act ability:forge player:<player> text:<role>',
+    command: '/act - choose Forge, pick a player, then enter the role in the pop-up form',
   },
   'shadow-wolf': {
     blurb: 'You are a wolf. Once per game, during the day, you can make the wolves\' votes count double in that day\'s hanging.',
-    command: '/act ability:eclipse',
+    command: '/act - choose Eclipse, then Confirm',
   },
   'white-werewolf': {
     blurb: 'You pass as a wolf, but you win alone once every other wolf is dead. From Night 2, once per game, you may betray one fellow wolf to die at dawn instead of mauling.',
-    command: '/act ability:betray player:<player>',
+    command: '/act - choose Maul or Betray',
   },
   seer: {
     blurb: 'Each night you can look at one player and learn whether they are a wolf.',
-    command: '/act ability:inspect player:<player>',
+    command: '/act - choose Inspect',
   },
   detective: {
     blurb: 'Each night you can name three players and learn whether any of them is a wolf.',
-    command: '/act ability:investigate target:<player> target2:<player> target3:<player>',
+    command: '/act - choose Investigate, pick 3 players',
   },
   doctor: {
     blurb: 'Each night you can protect one player from the night\'s kill.',
-    command: '/act ability:heal player:<player>',
+    command: '/act - choose Heal',
   },
   witch: {
     blurb: 'You have one charge: place a free Ward to guard a player, or spend it on an unblockable Curse that hides their role from the public.',
-    command: '/act ability:witch mode:<ward|curse> player:<player>',
+    command: '/act - Ward or Curse buttons, then pick a player',
   },
   trapper: {
     blurb: 'Once per game you can arm your trap on yourself: whoever comes for you that night dies instead.',
-    command: '/act ability:trap',
+    command: '/act - choose Trap, then Confirm',
   },
   shaman: {
     blurb: 'Once per game you can bring a dead player back; they return on the next morning.',
-    command: '/act ability:revive player:<dead player>',
+    command: '/act - choose Revive',
   },
   mason: {
     blurb: 'You are a villager who knows the other masons and shares a private lodge with them.',
@@ -110,7 +110,7 @@ export const ROLE_BRIEFS = {
   },
   assassin: {
     blurb: 'Once per game, at any moment day or night, you can kill a player outright. Afterwards you become a plain villager.',
-    command: '/act ability:assassinate player:<player>',
+    command: '/act - choose Assassinate',
   },
   necromancer: {
     blurb: 'While you are alive you can talk with the dead in the graveyard channel.',
@@ -134,14 +134,14 @@ export const ROLE_BRIEFS = {
   },
   arsonist: {
     blurb: 'You are on the village side. At any time while you are alive you can douse one player with fuel. If you die, your most recently doused player goes down with you.',
-    command: '/act ability:douse player:<player>',
+    command: '/act - choose Douse',
   },
   // Ready for the parallel village role; only listed once the engine deals it.
   ...(ROLES.jesus
     ? {
         jesus: {
           blurb: 'You are a village passive. If you are killed, you rise again three nights later, and can then heal one other player each night.',
-          command: '/act ability:heal player:<player>',
+          command: '/act - choose Heal (after rising)',
         },
       }
     : {}),
@@ -151,7 +151,7 @@ export const ROLE_BRIEFS = {
     ? {
         'monster-hunter': {
           blurb: 'The pack\'s kills and infection cannot remove you. Each night predict who the pack will maul; two correct picks in a row loose the hounds on a wolf.',
-          command: '/predict target:<player>',
+          command: '/act - choose Predict, or /taunt text:<message>',
         },
       }
     : {}),
@@ -159,7 +159,7 @@ export const ROLE_BRIEFS = {
     ? {
         martyr: {
           blurb: 'Once per game at night you can take the pack maul meant for someone else; a heal or ward can still save you.',
-          command: '/act ability:martyr',
+          command: '/act - choose Martyr, then Confirm',
         },
       }
     : {}),

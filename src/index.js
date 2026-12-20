@@ -51,14 +51,13 @@ export const COMMAND_NAMES = [
   'phase',       // /phase day|night - admin forced transition (extension, not spec v2)
   'close',       // /close - admin: remove leftover #village-square after intermission (extension)
   'game',        // /game create|start|cancel  §2.1 (admin-only create/cancel)
-  'act',         // /act ability:<name> - role-filtered ability command §4.1–4.3
+  'act',         // /act - open your role action panel (no options) §4.1–4.3
   'rumor',       // §6
   'lastwords',   // §6
   'help',        // §6 compendium + autocomplete
   'myrole',      // §1.3 ephemeral role check
   'config',      // /config gemini-key §7.1
   'taunt',       // Monster Hunter taunt to the wolf den
-  'predict',     // Monster Hunter predicts the pack maul target
 ];
 
 const SECRETS_FILE = 'secrets.json';

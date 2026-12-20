@@ -586,10 +586,10 @@ export class GameManager {
    * line: if a huge setup overflows, later descriptions are omitted whole.
    */
   _roleListPost(roles) {
-    // The Discord adapter appends a 99-character action reminder (plus a
+    // The Discord adapter appends a 101-character action reminder (plus a
     // newline) to every send; reserve that room so the final line is never
     // sliced by Discord's 2000-character cap.
-    const POST_CAP = 1900;
+    const POST_CAP = 1898;
     const teamOrder = { wolf: 0, village: 1, neutral: 2 };
     const teamLabel = { wolf: 'Wolf team', village: 'Village team', neutral: 'Neutral' };
     const grouped = new Map();
@@ -1133,56 +1133,6 @@ export class GameManager {
       content: `Game started with ${playerIds.length} players. ${startPhase === 'night' ? 'Night 1' : 'Day 1'} begins.${warn}${adminWarning ? `\n${adminWarning}` : ''}`,
     };
   }
-
-  /** Public alias: the router resolves a typed target before /assassinate. */
-  async resolveTargetNames(guildId, names) {
-    return this._resolveTargetNames(guildId, names);
-  }
-
-  /**
-   * Resolve typed targets to user ids. Accepts `<@id>`, a raw snowflake, a
-   * player's exact Discord display name, or a unique case-insensitive part of
-   * one. Ambiguity is refused with the candidate list rather than guessed.
-   */
-  async _resolveTargetNames(guildId, names) {
-    const players = this._players(guildId);
-    const ids = players.map((p) => p.userId);
-    const displayNames = typeof this.io.displayNames === 'function'
-      ? await this.io.displayNames(ids).catch(() => ({}))
-      : {};
-    const out = [];
-    for (const raw of names) {
-      const text = String(raw ?? '').trim();
-      if (!text) continue;
-      const mention = /^<@!?([^\s>]+)>$/.exec(text);
-      if (mention) {
-        out.push(mention[1]);
-        continue;
-      }
-      // An exact id always wins, whatever its shape (phantoms and tests use
-      // non-snowflake ids).
-      if (ids.includes(text)) {
-        out.push(text);
-        continue;
-      }
-      const q = text.toLowerCase().replace(/^@/, '');
-      const matches = ids.filter((id) => String(displayNames[id] ?? '').toLowerCase() === q);
-      const loose = matches.length ? matches : ids.filter((id) => String(displayNames[id] ?? '').toLowerCase().includes(q));
-      if (loose.length === 1) {
-        out.push(loose[0]);
-        continue;
-      }
-      if (loose.length > 1) {
-        const list = loose
-          .map((id) => sanitizeEcho(displayNames[id] ?? `<@${id}>`, 80))
-          .join(', ');
-        return { ok: false, content: `"${sanitizeEcho(text, 80)}" matches several players: ${list}. Be more specific.` };
-      }
-      return { ok: false, content: `Nobody in this game is called "${sanitizeEcho(text, 80)}" - try /myrole or check the spelling.` };
-    }
-    return { ok: true, targets: out };
-  }
-
   _roleCard(roleId, rolesByUser, settings = {}, nowMs = null, userId = null) {
     const base = String(roleId).split(':')[0];
     const role = getRole(base);
@@ -1202,10 +1152,9 @@ export class GameManager {
     lines.push('');
     lines.push(
       brief.command
-        ? `**Your command:** \`${brief.command}\``
+        ? '**Your command:** `/act` — open the action panel and pick your target there. Use Previous/Next in the panel when the player list is long.'
         : '**Your move:** no night action - make your case in the daily ballot.',
     );
-    if (brief.command) lines.push('-# No member list to pick from? Type `player:<name>` instead of choosing.');
     if (base === 'tanner') {
       let uid = userId;
       if (uid == null) {
@@ -1282,7 +1231,7 @@ export class GameManager {
 
   /**
    * Abilities the caller's current role owns and can use right now, for the
-   * /act autocomplete. Sorted by name; empty when there is no live game, the
+   * the action panel. Sorted by name; empty when there is no live game, the
    * caller is dead/absent, or no ability fits the current phase.
    */
   abilitiesFor(guildId, userId) {
@@ -1307,7 +1256,7 @@ export class GameManager {
   }
 
   /** Any ability submission. Returns ephemeral content for the router. */
-  async submit({ guildId, actorId, ability, targets = [], targetNames = [], text = null, mode = null }) {
+  async submit({ guildId, actorId, ability, targets = [], text = null, mode = null }) {
     // Test-mode phantoms are inert by construction: nothing may act for them.
     if (isPhantomId(actorId)) return { ok: false, content: 'Phantoms are stand-ins and take no actions.' };
     const spec = ABILITIES[ability];
@@ -1365,7 +1314,7 @@ export class GameManager {
     if (ability === 'witch') {
       witchMode = String(mode ?? '').trim().toLowerCase();
       if (flags.witchUsed?.[String(actorId)]) return { ok: false, content: 'Your single Witch charge is already spent.' };
-      if (witchMode !== 'ward' && witchMode !== 'curse') return { ok: false, content: 'Witch: choose mode:ward to place or move a free ward, or mode:curse to spend your one charge on an unblockable curse.' };
+      if (witchMode !== 'ward' && witchMode !== 'curse') return { ok: false, content: 'Witch: use the ward and curse buttons in the action panel, then pick a target.' };
     }
     if (ability === 'betray') {
       if (night < 2) return { ok: false, content: 'The betrayal can only strike from Night 2 onward.' };
@@ -1374,7 +1323,7 @@ export class GameManager {
     if (ability === 'forge' && !String(text ?? '').trim()) {
       return {
         ok: false,
-        content: 'Use `/act ability:forge target:<player> text:<role name>` — the menu only picks the target, so a forged role name must be typed.',
+        content: 'Pick your forge target in the action panel, then enter the role they will appear as in the form that opens.',
       };
     }
 
@@ -1396,17 +1345,6 @@ export class GameManager {
     if (limit != null && !pending && (counts[`${ability}:${actorId}`] ?? 0) >= limit) {
       return { ok: false, content: `Your ${ABILITY_NOUN(ability)} has no uses left this game (${limit} per game).` };
     }
-    // Typed targets (`player:Bob`) are resolved here, not in the router: only
-    // the runtime knows which players are in this game, and a DM has no member
-    // picker to offer in the first place.
-    if (ability === 'maul' && !targets.length && targetNames.length === 1
-      && /^(kill no one|kill none|no one|nobody)$/i.test(String(targetNames[0] ?? '').trim())) {
-      targets = [KILL_NO_ONE_ID];
-    } else if (!targets.length && targetNames.length) {
-      const resolved = await this._resolveTargetNames(guildId, targetNames);
-      if (!resolved.ok) return resolved;
-      targets = resolved.targets;
-    }
     if (spec.target === 'player' || spec.target === 'dead' || spec.target === 'three') {
       const need = spec.target === 'three' ? 3 : 1;
       // §4.1 Wolf Cub: after the cub dies the pack mauls two targets next night.
@@ -1422,7 +1360,10 @@ export class GameManager {
       }
       if (!noKillTarget) for (const t of targets) {
         const tp = this._player(guildId, t);
-        if (!tp) return { ok: false, content: `<@${t}> is not in this game — pick someone who is playing.` };
+        if (!tp) {
+          const ref = /^\d{15,25}$/.test(String(t)) ? `<@${t}>` : `"${sanitizeEcho(t, 80)}"`;
+          return { ok: false, content: `${ref} is not in this game — pick someone who is playing.` };
+        }
         if (t === actorId && !allowsSelfTarget(ability)) return { ok: false, content: "You can't target yourself — pick someone else." };
         if ((spec.target === 'player' || spec.target === 'three') && !tp.alive) return { ok: false, content: `<@${t}> is dead — choose someone among the living.` };
         if (spec.target === 'dead' && tp.alive) return { ok: false, content: `<@${t}> is still alive — the revival rite only reaches the dead.` };
@@ -1466,7 +1407,10 @@ export class GameManager {
 
     // §8.3 "Duplicate Commands": a second call the same night OVERWRITES the
     // pending choice, so it must not consume a second charge.
-    const ledger = res.overwritten
+    // Witch charges are tracked by flags.witchUsed (a ward is free until it
+    // triggers), so the generic per-game count ledger must not record a ward.
+    const trackCount = ability !== 'witch' || witchMode === 'curse';
+    const ledger = res.overwritten || !trackCount
       ? { ...counts }
       : { ...counts, [`${ability}:${actorId}`]: (counts[`${ability}:${actorId}`] ?? 0) + 1 };
     const used = { ...(flags.lastUse ?? {}), [`${ability}:${actorId}`]: night };
@@ -1510,7 +1454,7 @@ export class GameManager {
       predict: 'Your prediction is sealed. You will learn privately at dawn whether the pack took the bait.',
       martyr: "You will take the pack's maul tonight. Your one charge is spent.",
       eclipse: "The wolves' votes count double in this day's hanging.",
-    }[ability] ?? `\`/act ability:${ability}\` recorded against ${tAll}.`;
+    }[ability] ?? `Your choice is recorded against ${tAll}.`;
     return { ok: true, content: `${confirm}${res.overwritten ? ' _(replaced your earlier choice)_' : ''}` };
   }
 
@@ -1546,7 +1490,7 @@ export class GameManager {
 
     const lines = [`🗡️ **Pack vote - Night ${night}**`];
     if (!actions.length) {
-      lines.push('No vote yet. Use `/act ability:maul player:<player>` or the action panel.');
+      lines.push('No vote yet. Use `/act` to open the action panel.');
     } else {
       const sortedActions = [...actions].sort((x, y) => String(x.actorId).localeCompare(String(y.actorId)));
       for (const a of sortedActions.filter((x) => x.type === 'infect')) {
@@ -1572,7 +1516,7 @@ export class GameManager {
       const lockMin = game.settings.dawnLockoutMin ?? 30;
       const morningAt = this._phaseTimes(game).morningAt;
       const lockWhen = morningAt != null ? when(morningAt - lockMin * 60000) : '';
-      lines.push(`-# ${lockWhen ? `Locks at ${lockWhen} (dawn lockout).` : 'Locks at the dawn lockout.'} Submitting \`/act ability:maul player:<player>\` again replaces your vote.`);
+      lines.push(`-# ${lockWhen ? `Locks at ${lockWhen} (dawn lockout).` : 'Locks at the dawn lockout.'} Submitting again in the panel replaces your vote.`);
     }
 
     const content = lines.join('\n').slice(0, 1900);

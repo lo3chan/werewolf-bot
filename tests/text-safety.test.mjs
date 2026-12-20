@@ -1,5 +1,6 @@
 // tests/text-safety.test.mjs — Task F: player-supplied and AI text safety
-// (F1–F6). Every assertion drives the real GameManager/router paths.
+// (F1–F6), plus panel-copy safety after the GUI-only /act migration.
+// Every assertion drives the real GameManager/router paths.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -7,13 +8,17 @@ import { openDb } from '../src/store/db.js';
 import { GameManager } from '../src/runtime/game.js';
 import { buildCommands } from '../src/runtime/commands.js';
 import { createRouter } from '../src/runtime/router.js';
+import { buildActionPanel } from '../src/runtime/actionPanel.js';
 import { getLastWords, MAX_LAST_WORDS } from '../src/social/lastwords.js';
 
 const GUILD = '111111111111111111';
 const NOW = Date.parse('2026-12-15T03:00:00Z'); // 22:00 ET — night window
 const GOOD_NARRATION = 'Mist curls over the village square as the cold dawn arrives.';
+// A hostile Discord display name: bold spoof + a role-ping token + a code
+// span + a newline that tries to fake a second "Current choice:" line.
+const HOSTILE_NAME = '**@everyone** <@&123456> `code`\n**Current choice: nobody**';
 
-function fakeIo() {
+function fakeIo({ hostileFor = null } = {}) {
   const calls = { roles: [], channels: [], sends: [], dms: [] };
   let n = 0;
   return {
@@ -31,14 +36,17 @@ function fakeIo() {
     async adminsIn() { return []; },
     async stateRoleIds() { return { alive: 'a-role', dead: 'd-role', player: 'p-role' }; },
     async displayNames(ids) {
-      return Object.fromEntries(ids.map((id) => [id, `Player ${String(id).replace(/^u/, '')}`]));
+      return Object.fromEntries(ids.map((id) => [
+        id,
+        id === hostileFor ? HOSTILE_NAME : `Player ${String(id).replace(/^u/, '')}`,
+      ]));
     },
   };
 }
 
-function harness() {
+function harness(opts = {}) {
   const store = openDb(':memory:');
-  const io = fakeIo();
+  const io = fakeIo(opts);
   const manager = new GameManager({
     store,
     io,
@@ -265,39 +273,148 @@ describe('F5: rumors neutralize Markdown and pings', () => {
   });
 });
 
-describe('F6: typed target/role names are escaped and truncated in errors', () => {
-  it('unknown target echoes neutralized Markdown, not raw text', async () => {
-    const h = harness();
-    await startGame(h.manager, FOUR, FOUR_ROLES);
-    const res = await h.manager.resolveTargetNames(GUILD, ['`@everyone **x**']);
-    assert.equal(res.ok, false);
-    assert.ok(res.content.includes('Nobody in this game is called'));
-    assert.ok(!res.content.includes('@everyone'));
-    assert.ok(!res.content.includes('**x**'));
-    assert.ok(!res.content.includes('`@'));
-    assert.ok(res.content.includes('\\*\\*x\\*\\*'));
-
-    const long = await h.manager.resolveTargetNames(GUILD, ['`' + 'z'.repeat(200)]);
-    assert.equal(long.ok, false);
-    assert.ok(!long.content.includes('z'.repeat(81)), 'echo is truncated to 80 characters');
-  });
-
-  it('ambiguous target list escapes display names', async () => {
-    const h = harness();
-    await startGame(h.manager, FOUR, FOUR_ROLES);
-    h.io.displayNames = async (ids) => Object.fromEntries(ids.map((id) => [id, '**twin**']));
-    const res = await h.manager.resolveTargetNames(GUILD, ['**twin**']);
-    assert.equal(res.ok, false);
-    assert.ok(res.content.includes('matches'));
-    assert.ok(!res.content.includes('**twin**'));
-    assert.ok(res.content.includes('\\*\\*twin\\*\\*'));
-  });
-
+describe('F6: id-only targets and role names are escaped and truncated in errors', () => {
   it('unknown /help role escapes Markdown and truncates', async () => {
     const h = harness();
     const res = await h.manager.help({ roleId: '`@everyone **x**' });
     assert.ok(res.content.includes('Unknown role:'));
     assert.ok(!res.content.includes('@everyone'));
     assert.ok(!res.content.includes('**x**'));
+  });
+
+  it('the name-resolution API is gone; names get the plain not-in-game error', async () => {
+    const h = harness();
+    await startGame(h.manager, FOUR, FOUR_ROLES);
+    assert.equal(typeof h.manager.resolveTargetNames, 'undefined');
+    const seer = h.store.getPlayers(`guild:${GUILD}`)
+      .find((p) => String(p.role).split(':')[0] === 'seer').userId;
+    // A display name is not a target id: it must not resolve, and the error
+    // must not come back through an ambiguity/name-lookup path.
+    const byName = await h.manager.submit({ guildId: GUILD, actorId: seer, ability: 'inspect', targets: ['Player 1'] });
+    assert.equal(byName.ok, false);
+    assert.match(byName.content, /is not in this game/);
+    assert.doesNotMatch(byName.content, /matches .*Be more specific/);
+  });
+
+  // Unknown target ids are echoed through sanitizeEcho (80-char cap) and
+  // non-snowflake ids are never wrapped in a mention.
+  it('unknown target id echoes are neutralized at 80 chars, not raw', async () => {
+    const h = harness();
+    await startGame(h.manager, FOUR, FOUR_ROLES);
+    const seer = h.store.getPlayers(`guild:${GUILD}`)
+      .find((p) => String(p.role).split(':')[0] === 'seer').userId;
+    const res = await h.manager.submit({ guildId: GUILD, actorId: seer, ability: 'inspect', targets: ['`**@everyone** x'] });
+    assert.equal(res.ok, false);
+    assert.ok(!res.content.includes('@everyone'), 'ping token must not survive in the echo');
+    assert.ok(!res.content.includes('**@everyone**'), 'raw Markdown must not survive in the echo');
+
+    const long = await h.manager.submit({ guildId: GUILD, actorId: seer, ability: 'inspect', targets: ['`' + 'z'.repeat(200)] });
+    assert.equal(long.ok, false);
+    assert.ok(!long.content.includes('z'.repeat(81)), 'echo is truncated to 80 characters');
+  });
+});
+
+describe('panel copy safety: hostile display names', () => {
+  it('target option labels carry display names by id, capped at 100 chars (Discord renders labels as plain text)', async () => {
+    const panel = buildActionPanel({
+      roleId: 'seer',
+      ability: 'inspect',
+      players: [{ userId: 'u5', alive: true }, { userId: 'u2', alive: true }],
+      names: { u5: HOSTILE_NAME },
+      pending: { targetId: 'u5', payload: { targets: ['u5'] } },
+    });
+    const option = panel.select.options.find((o) => o.value === 'u5');
+    assert.ok(option, 'hostile-named player must still be offered as a target');
+    // Select-option labels are plain text in Discord (no Markdown rendering,
+    // no mentions), and buildActionPanel caps them at the 100-char limit.
+    assert.ok(option.label.length <= 100, `label was ${option.label.length} chars`);
+
+    const long = buildActionPanel({
+      roleId: 'seer',
+      ability: 'inspect',
+      players: [{ userId: 'u5', alive: true }],
+      names: { u5: 'z'.repeat(500) },
+    });
+    assert.equal(long.select.options[0].label.length, 100);
+  });
+
+  // The pending-choice line escapes display names via sanitizeEcho so a
+  // hostile name cannot fake a second line, bold-spoof or ping a role.
+  it('pending-choice panel copy escapes hostile names (no fake lines, no raw pings)', async () => {
+    const panel = buildActionPanel({
+      roleId: 'seer',
+      ability: 'inspect',
+      players: [{ userId: 'u5', alive: true }, { userId: 'u2', alive: true }],
+      names: { u5: HOSTILE_NAME },
+      pending: { targetId: 'u5', payload: { targets: ['u5'] } },
+    });
+    assert.ok(!panel.content.includes('@everyone'), 'ping token must not survive in panel copy');
+    assert.ok(!panel.content.includes('<@&123456>'), 'role mention token must not survive in panel copy');
+    assert.ok(!panel.content.includes('`code`'), 'raw code span must not survive in panel copy');
+    const choiceLines = panel.content.split('\n').filter((line) => line.startsWith('Current choice:'));
+    assert.equal(choiceLines.length, 1, 'no fake second Current-choice line');
+    assert.ok(!panel.content.split('\n').some((line) => line !== choiceLines[0] && line.includes('Current choice:')), 'hostile name cannot put the label on another line');
+    assert.ok(panel.content.includes('\\*\\*'), 'name is escaped, not injected');
+    assert.ok(panel.content.length <= 2000, 'panel content stays within Discord limits');
+  });
+
+  it('router /act panel with a hostile pending target keeps exactly one Current-choice line in the header', async () => {
+    const h = harness({ hostileFor: 'u5' });
+    await startGame(h.manager, ['u1', 'u2', 'u3', 'u4', 'u5'], ['wolf', 'seer', 'doctor', 'villager', 'villager']);
+    const seer = h.store.getPlayers(`guild:${GUILD}`)
+      .find((p) => String(p.role).split(':')[0] === 'seer').userId;
+    const sub = await h.manager.submit({ guildId: GUILD, actorId: seer, ability: 'inspect', targets: ['u5'] });
+    assert.equal(sub.ok, true, sub.content);
+
+    const router = createRouter({ manager: h.manager, io: h.io, log: { warn() {}, info() {}, error() {} } });
+    const edits = [];
+    const interaction = {
+      guildId: GUILD,
+      channelId: 'c',
+      user: { id: seer },
+      member: { id: seer, permissions: { has: () => false } },
+      commandName: 'act',
+      customId: null,
+      values: [],
+      deferred: false,
+      replied: false,
+      options: { getSubcommand: () => null, getString: () => null, getUser: () => null, getFocused: () => '' },
+      async deferReply() { this.deferred = true; },
+      async deferUpdate() { this.deferred = true; },
+      async reply(b) { edits.push(b); this.replied = true; return b; },
+      async editReply(b) { edits.push(b); this.replied = true; return b; },
+      async followUp(b) { edits.push(b); return b; },
+      async update(b) { edits.push(b); this.replied = true; return b; },
+      isChatInputCommand: () => true,
+      isButton: () => false,
+      isStringSelectMenu: () => false,
+      isModalSubmit: () => false,
+      isAutocomplete: () => false,
+      isFromMessage: () => false,
+    };
+    await router.handle(interaction);
+    const body = edits[0];
+    assert.ok(body, 'the /act panel must be answered');
+    const content = String(body.content ?? '');
+    assert.match(content, /Action panel/);
+    assert.ok(content.length <= 2000, 'panel content stays within Discord limits');
+    // The confirmations themselves address targets by mention, never by raw
+    // display name, so a hostile name cannot inject into submit confirmations.
+    assert.ok(!sub.content.includes(HOSTILE_NAME), 'submit confirmation must not embed the raw display name');
+    assert.ok(!sub.content.includes('@everyone'), 'submit confirmation must not carry ping tokens');
+  });
+
+  it('forged modal text is sanitized/escaped where rendered at death', async () => {
+    const h = harness();
+    await startGame(h.manager, FOUR, FOUR_ROLES);
+    const reveal = h.manager._deathReveal(GUILD, { id: 'u2', role: 'seer' }, [
+      { target: 'u2', text: '**@everyone** Wizard', mode: 'replace' },
+    ]);
+    assert.equal(reveal.forged, true);
+    assert.ok(!reveal.displayWords.includes('@everyone'), 'ping token must not survive');
+    assert.ok(!reveal.displayWords.includes('**'), 'raw Markdown must be escaped');
+    assert.ok(reveal.displayWords.includes('\\*\\*'), 'forged text is escaped, still readable');
+    assert.ok(reveal.displayWords.includes('Wizard'));
+    assert.equal(reveal.lastWords, null, 'forged text replaces (never accompanies) custom last words');
   });
 });

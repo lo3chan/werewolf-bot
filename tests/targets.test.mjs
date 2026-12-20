@@ -1,12 +1,12 @@
-// tests/targets.test.mjs — targeted abilities must be playable without the
-// Discord member picker, and the day ballot must label real people.
+// tests/targets.test.mjs — targets arrive as ids only, and the day ballot
+// must label real people.
 //
-// Two defects this locks down:
-//   1. A DM has no guild member list, so Discord will not populate a USER
-//      option: "can't select other players". Every target command now also
-//      takes `player:<name>` (or `players:a,b,c`), resolved server-side.
-//   2. The ballot buttons were labelled "...7291" (the tail of a snowflake).
-//      They now carry the player's display name.
+// Contract after the typed-target deletion: GameManager.resolveTargetNames
+// and submit `targetNames`/`names` are gone. manager.submit accepts target
+// ids (the `targets` array, plus `text` for forge and `mode` for witch).
+// A name, an @-mention string, or a stale typed field never resolves to a
+// player — the caller gets the plain target error instead. The living/dead
+// and self-target rules still apply to raw ids.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -61,61 +61,171 @@ async function game() {
   });
   const roleOf = (id) => store.getPlayers(`guild:${GUILD}`).find((p) => p.userId === id)?.role ?? null;
   const userWith = (roleId) => store.getPlayers(`guild:${GUILD}`).find((p) => String(p.role).split(':')[0] === roleId)?.userId;
-  return { store, io, manager, roleOf, userWith };
+  const actionFor = (ability, actorId) => {
+    const night = manager._run(manager._game(GUILD))?.night ?? 1;
+    return store.getAction(manager.gameIdFor(GUILD), night, ability, actorId) ?? null;
+  };
+  return { store, io, manager, roleOf, userWith, actionFor };
 }
 
-describe('typed targets (no member picker)', () => {
-  it('resolves an exact display name', async () => {
+describe('id-only targets: names never resolve', () => {
+  it('the name-resolution APIs are gone', async () => {
+    const h = await game();
+    assert.equal(typeof h.manager.resolveTargetNames, 'undefined');
+    assert.equal(typeof h.manager._resolveTargetNames, 'undefined');
+  });
+
+  it('targetNames/names payload fields do not resolve to targets', async () => {
     const h = await game();
     const seer = h.userWith('seer');
     const wolf = h.userWith('wolf');
     const wolfName = `Villager ${wolf.replace(/^u/, '')}`;
-    const res = await h.manager.submit({ guildId: GUILD, actorId: seer, ability: 'inspect', targets: [], targetNames: [wolfName] });
-    assert.equal(res.ok, true, res.content);
-    assert.match(res.content, new RegExp(`<@${wolf}>`), 'the answer names the resolved player');
-  });
 
-  it('accepts a unique partial name, an @mention and a raw id', async () => {
-    const h = await game();
-    const seer = h.userWith('seer');
-    const wolf = h.userWith('wolf');
-    for (const typed of [`villager ${wolf.replace(/^u/, '')}`, `<@${wolf}>`, `<@!${wolf}>`, wolf]) {
-      const res = await h.manager.submit({ guildId: GUILD, actorId: seer, ability: 'inspect', targets: [], targetNames: [typed] });
-      assert.equal(res.ok, true, `${typed}: ${res.content}`);
+    for (const payload of [
+      { targets: [], targetNames: [wolfName] },
+      { targets: [], names: [wolfName] },
+      { targets: [], targetNames: [wolf] },
+      { targetNames: [wolf] },
+    ]) {
+      const res = await h.manager.submit({ guildId: GUILD, actorId: seer, ability: 'inspect', ...payload });
+      assert.equal(res.ok, false, `${JSON.stringify(payload)}: ${res.content}`);
+      assert.match(res.content, /exactly one target/, 'a name-only payload gets the plain missing-target error');
+      assert.doesNotMatch(res.content, /matches .*Be more specific/, 'no ambiguity path remains');
+      assert.equal(h.actionFor('inspect', seer), null, 'nothing may be stored from a name payload');
     }
   });
 
-  it('refuses an ambiguous name, an unknown name and an empty target', async () => {
+  it('a display name, partial name, @-mention string or raw snowflake-tail in targets[] is not a target id', async () => {
     const h = await game();
     const seer = h.userWith('seer');
-    // "villager" is a prefix of every display name in this fake guild.
-    const ambiguous = await h.manager.submit({ guildId: GUILD, actorId: seer, ability: 'inspect', targets: [], targetNames: ['Villager'] });
-    assert.equal(ambiguous.ok, false);
-    assert.match(ambiguous.content, /matches .*Be more specific/);
+    const wolf = h.userWith('wolf');
+    const wolfName = `Villager ${wolf.replace(/^u/, '')}`;
 
-    const unknown = await h.manager.submit({ guildId: GUILD, actorId: seer, ability: 'inspect', targets: [], targetNames: ['Nobody At All'] });
-    assert.equal(unknown.ok, false);
-    assert.match(unknown.content, /Nobody in this game/);
-
-    const none = await h.manager.submit({ guildId: GUILD, actorId: seer, ability: 'inspect', targets: [], targetNames: [] });
-    assert.equal(none.ok, false, 'still refuses a missing target');
+    for (const typed of [wolfName, `villager ${wolf.replace(/^u/, '')}`, `<@${wolf}>`, `<@!${wolf}>`, 'Villager', 'Nobody At All']) {
+      const res = await h.manager.submit({ guildId: GUILD, actorId: seer, ability: 'inspect', targets: [typed] });
+      assert.equal(res.ok, false, `${typed}: ${res.content}`);
+      assert.match(res.content, /is not in this game/, `${typed} must get the plain not-in-game error`);
+      assert.doesNotMatch(res.content, /matches .*Be more specific/, 'no ambiguity path remains');
+      assert.equal(h.actionFor('inspect', seer), null);
+    }
   });
 
-  it('a typed name cannot bypass the living/dead and self-target rules', async () => {
+  it('missing/invalid targets get the normal target errors (one-target and three-target abilities)', async () => {
     const h = await game();
     const seer = h.userWith('seer');
-    const seerName = `Villager ${seer.replace(/^u/, '')}`;
-    const self = await h.manager.submit({ guildId: GUILD, actorId: seer, ability: 'inspect', targets: [], targetNames: [seerName] });
+
+    const none = await h.manager.submit({ guildId: GUILD, actorId: seer, ability: 'inspect', targets: [] });
+    assert.equal(none.ok, false);
+    assert.match(none.content, /exactly one target/);
+
+    const unknown = await h.manager.submit({ guildId: GUILD, actorId: seer, ability: 'inspect', targets: ['ghost-user'] });
+    assert.equal(unknown.ok, false);
+    assert.match(unknown.content, /is not in this game/);
+  });
+
+  it('investigate still requires exactly three distinct target ids', async () => {
+    const store = openDb(':memory:');
+    const io = fakeIo();
+    const manager = new GameManager({
+      store, io, clock: () => NOW, rng: () => 0.42,
+      setTimeoutFn: () => ({ unref() {} }), log: { warn() {}, info() {}, error() {} },
+    });
+    manager.apiKey = null;
+    await manager.createGame({ guildId: GUILD, channelId: 'c', adminId: 'u1', settings: {} });
+    for (const p of ['u2', 'u3', 'u4', 'u5']) await manager.join(GUILD, p);
+    await manager.start({ guildId: GUILD, actorId: 'u1', overrides: { roles: ['wolf', 'seer', 'doctor', 'detective', 'villager'] } });
+    const det = store.getPlayers(`guild:${GUILD}`).find((p) => String(p.role).split(':')[0] === 'detective').userId;
+    const others = store.getPlayers(`guild:${GUILD}`).map((p) => p.userId).filter((id) => id !== det);
+
+    const none = await manager.submit({ guildId: GUILD, actorId: det, ability: 'investigate', targets: [] });
+    assert.equal(none.ok, false);
+    assert.match(none.content, /exactly three/);
+
+    const byName = await manager.submit({
+      guildId: GUILD, actorId: det, ability: 'investigate', targets: [],
+      targetNames: others.slice(0, 3).map((id) => `Villager ${id.replace(/^u/, '')}`),
+    });
+    assert.equal(byName.ok, false);
+    assert.match(byName.content, /exactly three/, 'names do not satisfy the three-target rule');
+
+    const dup = await manager.submit({ guildId: GUILD, actorId: det, ability: 'investigate', targets: [others[0], others[0], others[1]] });
+    assert.equal(dup.ok, false);
+    assert.match(dup.content, /same target cannot be chosen twice/);
+
+    const two = await manager.submit({ guildId: GUILD, actorId: det, ability: 'investigate', targets: others.slice(0, 2) });
+    assert.equal(two.ok, false);
+
+    const ok = await manager.submit({ guildId: GUILD, actorId: det, ability: 'investigate', targets: others.slice(0, 3) });
+    assert.equal(ok.ok, true, ok.content);
+  });
+
+  it('living/dead and self-target rules still apply to raw ids', async () => {
+    const h = await game();
+    const seer = h.userWith('seer');
+
+    const self = await h.manager.submit({ guildId: GUILD, actorId: seer, ability: 'inspect', targets: [seer] });
     assert.equal(self.ok, false);
     assert.match(self.content, /can't target yourself/i);
 
     const wolf = h.userWith('wolf');
     h.store.setAlive(`guild:${GUILD}`, wolf, false);
-    const dead = await h.manager.submit({
-      guildId: GUILD, actorId: seer, ability: 'inspect', targets: [], targetNames: [`Villager ${wolf.replace(/^u/, '')}`],
-    });
+    const dead = await h.manager.submit({ guildId: GUILD, actorId: seer, ability: 'inspect', targets: [wolf] });
     assert.equal(dead.ok, false);
     assert.match(dead.content, /is dead/);
+    assert.equal(h.actionFor('inspect', seer), null, 'a refused dead target stores nothing');
+  });
+
+  it('witch still requires a panel mode; a bogus mode string submits nothing', async () => {
+    const store = openDb(':memory:');
+    const io = fakeIo();
+    const manager = new GameManager({
+      store, io, clock: () => NOW, rng: () => 0.42,
+      setTimeoutFn: () => ({ unref() {} }), log: { warn() {}, info() {}, error() {} },
+    });
+    manager.apiKey = null;
+    await manager.createGame({ guildId: GUILD, channelId: 'c', adminId: 'u1', settings: {} });
+    for (const p of ['u2', 'u3', 'u4', 'u5']) await manager.join(GUILD, p);
+    await manager.start({ guildId: GUILD, actorId: 'u1', overrides: { roles: ['wolf', 'witch', 'doctor', 'villager', 'villager'] } });
+    const witch = store.getPlayers(`guild:${GUILD}`).find((p) => String(p.role).split(':')[0] === 'witch').userId;
+    const target = store.getPlayers(`guild:${GUILD}`).map((p) => p.userId).find((id) => id !== witch);
+
+    for (const mode of ['bogus', null, undefined]) {
+      const res = await manager.submit({ guildId: GUILD, actorId: witch, ability: 'witch', targets: [target], mode });
+      assert.equal(res.ok, false, `mode=${mode}: ${res.content}`);
+      assert.match(res.content, /action panel/);
+    }
+    const ok = await manager.submit({ guildId: GUILD, actorId: witch, ability: 'witch', targets: [target], mode: 'curse' });
+    assert.equal(ok.ok, true, ok.content);
+  });
+
+  it('forge without modal text refuses and points at the panel; with text it stores by id', async () => {
+    const store = openDb(':memory:');
+    const io = fakeIo();
+    const manager = new GameManager({
+      store, io, clock: () => NOW, rng: () => 0.42,
+      setTimeoutFn: () => ({ unref() {} }), log: { warn() {}, info() {}, error() {} },
+    });
+    manager.apiKey = null;
+    await manager.createGame({ guildId: GUILD, channelId: 'c', adminId: 'u1', settings: {} });
+    for (const p of ['u2', 'u3', 'u4', 'u5']) await manager.join(GUILD, p);
+    await manager.start({ guildId: GUILD, actorId: 'u1', overrides: { roles: ['forger-wolf', 'seer', 'doctor', 'villager', 'villager'] } });
+    const forger = store.getPlayers(`guild:${GUILD}`).find((p) => String(p.role).split(':')[0] === 'forger-wolf').userId;
+    const target = store.getPlayers(`guild:${GUILD}`).map((p) => p.userId).find((id) => id !== forger);
+
+    const noText = await manager.submit({ guildId: GUILD, actorId: forger, ability: 'forge', targets: [target] });
+    assert.equal(noText.ok, false);
+    assert.match(noText.content, /action panel/);
+
+    const byNameOnly = await manager.submit({ guildId: GUILD, actorId: forger, ability: 'forge', targets: [], text: 'Seer' });
+    assert.equal(byNameOnly.ok, false);
+    assert.match(byNameOnly.content, /exactly one target/);
+
+    const ok = await manager.submit({ guildId: GUILD, actorId: forger, ability: 'forge', targets: [target], text: 'Seer' });
+    assert.equal(ok.ok, true, ok.content);
+    const night = manager._run(manager._game(GUILD))?.night ?? 1;
+    const action = store.getAction(manager.gameIdFor(GUILD), night, 'forge', forger);
+    assert.equal(action.targetId, target);
+    assert.equal(action.payload.text, 'Seer');
   });
 });
 

@@ -140,6 +140,128 @@ describe('action panel shape table', () => {
     assert.equal(parseActionComponent('actmode:witch:kill'), null);
     assert.equal(parseActionComponent('cfg:Schedule:x:on'), null);
   });
+
+  it('parses actpage:/actadd:/actdone: component ids and rejects malformed page ids', () => {
+    assert.deepEqual(parseActionComponent('actpage:investigate:-:1'), { ability: 'investigate', mode: null, page: 1 });
+    assert.deepEqual(parseActionComponent('actpage:witch:curse:0'), { ability: 'witch', mode: 'curse', page: 0 });
+    assert.deepEqual(parseActionComponent('actpage:witch:ward:2'), { ability: 'witch', mode: 'ward', page: 2 });
+    assert.deepEqual(parseActionComponent('actpage:maul:-:12'), { ability: 'maul', mode: null, page: 12 });
+    assert.deepEqual(parseActionComponent('actadd:investigate'), { ability: 'investigate', mode: null });
+    assert.deepEqual(parseActionComponent('actadd:maul'), { ability: 'maul', mode: null });
+    assert.deepEqual(parseActionComponent('actdone:maul'), { ability: 'maul', mode: null });
+    // Malformed pages / modes are not panel components at all.
+    assert.equal(parseActionComponent('actpage:investigate:-:-1'), null);
+    assert.equal(parseActionComponent('actpage:investigate:-:xyz'), null);
+    assert.equal(parseActionComponent('actpage:witch:save:1'), null);
+    assert.equal(parseActionComponent('actpage:witch:kill:1'), null);
+    assert.equal(parseActionComponent('actpage:investigate:1'), null);
+    assert.equal(parseActionComponent('actadd:'), null);
+    assert.equal(parseActionComponent('actdone:'), null);
+    // The Forger modal id is routed by the router itself, not the panel parser.
+    assert.equal(parseActionComponent('actforge:u2'), null);
+    assert.equal(parseActionComponent('totally-bogus'), null);
+    assert.equal(parseActionComponent(null), null);
+  });
+
+  it('paginates past 25 candidates: page size 25, pageCount, bounds and page customIds', () => {
+    const players = Array.from({ length: 30 }, (_, i) => `u${i + 1}`);
+    const names = Object.fromEntries(players.map((id) => [id, `Villager ${id.slice(1)}`]));
+
+    const page0 = buildActionPanel({ roleId: 'doctor', ability: 'heal', players, names, phase: 'night', page: 0 });
+    assert.equal(page0.page, 0);
+    assert.equal(page0.pageCount, 2);
+    assert.equal(page0.select.options.length, 25, 'page size is 25');
+    assert.deepEqual(page0.select.options.map((o) => o.value), players.slice(0, 25));
+    assert.match(page0.content, /page 1 of 2/);
+    assert.match(page0.content, /Showing players 1-25 of 30/);
+    assert.deepEqual((page0.buttons ?? []).map((b) => b.customId), ['actpage:heal:-:1'], 'first page has Next only, no Previous');
+
+    const page1 = buildActionPanel({ roleId: 'doctor', ability: 'heal', players, names, phase: 'night', page: 1 });
+    assert.equal(page1.page, 1);
+    assert.equal(page1.pageCount, 2);
+    assert.equal(page1.select.options.length, 5);
+    assert.deepEqual(page1.select.options.map((o) => o.value), players.slice(25));
+    assert.match(page1.content, /page 2 of 2/);
+    assert.match(page1.content, /Showing players 26-30 of 30/);
+    assert.deepEqual((page1.buttons ?? []).map((b) => b.customId), ['actpage:heal:-:0'], 'last page has Previous only, no Next');
+
+    // Out-of-range pages clamp into bounds instead of rendering empty selects.
+    const clampedHigh = buildActionPanel({ roleId: 'doctor', ability: 'heal', players, names, phase: 'night', page: 99 });
+    assert.equal(clampedHigh.page, 1);
+    assert.deepEqual(clampedHigh.select.options.map((o) => o.value), players.slice(25));
+    const clampedLow = buildActionPanel({ roleId: 'doctor', ability: 'heal', players, names, phase: 'night', page: -3 });
+    assert.equal(clampedLow.page, 0);
+    assert.equal(clampedLow.select.options.length, 25);
+
+    // The witch page buttons carry the active mode so paging keeps it.
+    const witchCurse = buildActionPanel({ roleId: 'witch', ability: 'witch', players, names, phase: 'night', page: 0, mode: 'curse' });
+    assert.ok((witchCurse.buttons ?? []).some((b) => b.customId === 'actpage:witch:curse:1'));
+    assert.ok(witchCurse.select.options.every((o) => String(o.value).startsWith('curse:')));
+    const witchWard = buildActionPanel({ roleId: 'witch', ability: 'witch', players, names, phase: 'night', page: 1 });
+    assert.ok((witchWard.buttons ?? []).some((b) => b.customId === 'actpage:witch:ward:0'));
+  });
+
+  it('>25 candidates switch multi-pick panels to single-pick actadd selects; <=25 keeps the normal selects', () => {
+    const players30 = Array.from({ length: 30 }, (_, i) => `u${i + 1}`);
+    const names30 = Object.fromEntries(players30.map((id) => [id, `Villager ${id.slice(1)}`]));
+
+    // Detective investigate, 30 candidates: one-at-a-time actadd select.
+    const det = buildActionPanel({ roleId: 'detective', ability: 'investigate', players: players30, names: names30, phase: 'night', page: 0 });
+    assert.equal(det.pageCount, 2);
+    assert.equal(det.select.customId, 'actadd:investigate');
+    assert.equal(det.select.minValues, 1);
+    assert.equal(det.select.maxValues, 1);
+    assert.equal(det.select.options.length, 25);
+    assert.match(det.content, /page 1 of 2/);
+
+    const detPicked = buildActionPanel({
+      roleId: 'detective', ability: 'investigate', players: players30, names: names30, phase: 'night', page: 1, selectedIds: ['u1', 'u26'],
+    });
+    assert.match(detPicked.content, /Selected so far: Villager 1, Villager 26 \(2\/3\)\./);
+    assert.equal(detPicked.select.options.length, 4, 'already-picked players leave the visible options');
+    assert.ok(!detPicked.select.options.some((o) => o.value === 'u26'));
+
+    // Detective investigate, exactly 25 candidates: still the 3-pick menu.
+    const det25 = buildActionPanel({
+      roleId: 'detective', ability: 'investigate', players: players30.slice(0, 25), names: names30, phase: 'night', page: 0,
+    });
+    assert.equal(det25.pageCount, 1);
+    assert.equal(det25.select.customId, 'act:investigate');
+    assert.equal(det25.select.minValues, 3);
+    assert.equal(det25.select.maxValues, 3);
+    assert.ok(!/page \d+ of \d+/.test(det25.content));
+
+    // Wolf Cub bonus maul (maxTargets 2 via the cub flag), 29 candidates.
+    const cubPlayers = players30.slice(1);
+    const cub = buildActionPanel({ roleId: 'wolf-cub', ability: 'maul', players: cubPlayers, names: names30, phase: 'night', page: 0, maxTargets: 2 });
+    assert.equal(cub.select.customId, 'actadd:maul');
+    assert.equal(cub.select.minValues, 1);
+    assert.equal(cub.select.maxValues, 1);
+    assert.ok((cub.buttons ?? []).some((b) => b.customId === 'actpage:maul:-:1'));
+    assert.ok(!(cub.buttons ?? []).some((b) => b.customId === 'actdone:maul'), 'no Confirm picks button before the first pick');
+
+    const cubPicked = buildActionPanel({
+      roleId: 'wolf-cub', ability: 'maul', players: cubPlayers, names: names30, phase: 'night', page: 1, maxTargets: 2, selectedIds: ['u2'],
+    });
+    assert.match(cubPicked.content, /Selected so far: Villager 2 \(1\/2\)\./);
+    assert.ok((cubPicked.buttons ?? []).some((b) => b.customId === 'actdone:maul'), 'one pick offers the Confirm picks button');
+    assert.ok(!cubPicked.select.options.some((o) => o.value === 'u2'), 'the picked target leaves the visible options');
+
+    // Wolf Cub bonus maul, 25 candidates: still the normal multi-select.
+    const cub25 = buildActionPanel({
+      roleId: 'wolf-cub', ability: 'maul', players: cubPlayers.slice(0, 25), names: names30, phase: 'night', page: 0, maxTargets: 2,
+    });
+    assert.equal(cub25.pageCount, 1);
+    assert.equal(cub25.select.customId, 'act:maul');
+    assert.equal(cub25.select.maxValues, 2);
+    assert.ok(!(cub25.buttons ?? []).some((b) => b.customId === 'actdone:maul'));
+
+    // A plain single-target maul over 25 candidates stays a paginated act: select.
+    const maul30 = buildActionPanel({ roleId: 'wolf', ability: 'maul', players: cubPlayers, names: names30, phase: 'night', page: 0, maxTargets: 1 });
+    assert.equal(maul30.select.customId, 'act:maul');
+    assert.equal(maul30.select.maxValues, 1);
+    assert.ok((maul30.buttons ?? []).some((b) => b.customId === 'actpage:maul:-:1'));
+  });
 });
 
 describe('action panel rendering', () => {

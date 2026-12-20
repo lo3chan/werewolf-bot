@@ -24,6 +24,7 @@ import {
 import { buildCommands } from '../src/runtime/commands.js';
 import { ABILITIES, formatHelpCard } from '../src/runtime/game.js';
 import { COMMAND_ACCESS } from '../src/runtime/access.js';
+import { ACTION_REMINDER } from '../src/runtime/discordAdapter.js';
 
 const builderNames = () => buildCommands().map((b) => b.toJSON().name);
 const BANNED = /TODO|FIXME|coming soon|TBD|placeholder|lorem ipsum/i;
@@ -113,8 +114,15 @@ test('the help compendium has no dead roles and every engine role resolves', () 
 
 test('every registered command has a help entry and no phantom command is claimed', () => {
   const registered = builderNames();
-  assert.equal(registered.length, 11, 'the command surface is 11 commands');
+  assert.equal(registered.length, 10, 'the command surface is 10 commands');
+  assert.deepEqual([...registered].sort(), [
+    'act', 'close', 'config', 'game', 'help', 'lastwords', 'myrole', 'phase', 'rumor', 'taunt',
+  ]);
+  assert.ok(!registered.includes('predict'), '/predict is deleted; Predict is a panel ability');
+  assert.ok(!registered.includes('forge'), '/forge is deleted; Forge is a panel ability');
   assert.deepEqual(Object.keys(COMMAND_HELP).sort(), [...registered].sort());
+  assert.ok(!('predict' in COMMAND_HELP), 'help must not document the deleted /predict command');
+  assert.ok(!('forge' in COMMAND_HELP), 'help must not document the deleted /forge command');
   // COMMAND_ACCESS used to classify a /guess command that does not exist.
   assert.deepEqual(Object.keys(COMMAND_ACCESS).sort(), [...registered].sort());
   for (const [name, text] of Object.entries(COMMAND_HELP)) {
@@ -157,13 +165,28 @@ test('general /help is a friendly how-to-play guide with every command listed', 
     assert.ok(body(general).includes(`**${heading}**`), `general help is missing ${heading}`);
   }
   const text = body(general);
+  // every command listed in the structured card (pre-clip source of truth)
   for (const name of Object.keys(COMMAND_HELP)) {
-    assert.ok(text.includes(`/${name}`), `general help must list /${name}`);
+    assert.ok(general.edgeNotes.includes(`/${name}`), `general help must list /${name}`);
   }
+  // /act is documented as opening the panel, never as typed ability syntax.
+  assert.match(text, /`\/act` opens your action panel/);
+  assert.match(COMMAND_HELP.act, /no typed options/);
+  assert.match(COMMAND_HELP.act, /action panel/);
+  assert.doesNotMatch(text, /ability:/);
+  assert.doesNotMatch(text, /\/predict\b/);
+  assert.doesNotMatch(text, /\/forge\b/);
+  // The full guide, including /phase and /close and the reminder footer,
+  // must fit inside Discord's 2000-char cap without clipping.
+  for (const name of ['help', 'myrole', 'act', 'rumor', 'lastwords', 'taunt', 'game', 'config', 'phase', 'close']) {
+    assert.ok(text.includes(`/${name}`), `rendered general help must list /${name}`);
+  }
+  assert.ok(!text.endsWith('...'), 'rendered general help must not be clipped');
+  assert.ok(text.length + 1 + ACTION_REMINDER.length <= 2000, 'general help plus the reminder footer must fit 2000 chars');
   // Player and admin commands live in separate groups.
   const playerBlock = text.slice(text.indexOf('**Player commands**'), text.indexOf('**Admin commands**'));
   const adminBlock = text.slice(text.indexOf('**Admin commands**'));
-  for (const name of ['help', 'myrole', 'act', 'rumor', 'lastwords', 'taunt', 'predict']) {
+  for (const name of ['help', 'myrole', 'act', 'rumor', 'lastwords', 'taunt']) {
     assert.ok(playerBlock.includes(`/${name}`), `/ ${name} belongs under player commands`);
   }
   for (const name of ['game', 'config', 'phase', 'close']) {
@@ -230,10 +253,13 @@ test('role cards quote the real cooldowns and per-game limits in plain words', (
   assert.match(ROLE_CARDS.seer.edgeNotes, /Traitor Wolf reads Wolf before betrayal and Not a Wolf after/i, 'seer card must state Traitor detection');
   assert.match(ROLE_CARDS.detective.edgeNotes, /Traitor Wolf counts as a Wolf before betrayal and Not a Wolf after/i, 'detective card must state Traitor detection');
   assert.doesNotMatch(`${white.syntax} ${white.edgeNotes}`, /even-night|even night/i);
-  // The witch card and the builder agree on ward/curse + a player target.
-  assert.ok(ROLE_CARDS['witch'].syntax.includes('/act ability:witch'));
-  assert.ok(ROLE_CARDS['witch'].syntax.includes('mode:ward|curse'));
-  assert.ok(ROLE_CARDS['witch'].syntax.includes('player:<name>'));
+  // The witch card documents panel buttons (Ward/Curse), not typed syntax.
+  assert.match(ROLE_CARDS['witch'].syntax, /`\/act`/);
+  assert.match(ROLE_CARDS['witch'].syntax, /Ward or Curse buttons/);
+  assert.match(ROLE_CARDS['witch'].syntax, /pick a player from the menu/);
+  assert.doesNotMatch(ROLE_CARDS['witch'].syntax, /ability:/);
+  assert.doesNotMatch(ROLE_CARDS['witch'].syntax, /mode:ward\|curse/);
+  assert.doesNotMatch(ROLE_CARDS['witch'].syntax, /player:<name>/);
   assert.match(`${ROLE_CARDS['witch'].syntax} ${ROLE_CARDS['witch'].edgeNotes}`, /unblockable/i);
   assert.match(ROLE_CARDS['witch'].edgeNotes, /Unknown \(hidden by a curse\)/);
   assert.match(ROLE_CARDS['witch'].edgeNotes, /never on yourself/i);
@@ -243,6 +269,41 @@ test('role cards quote the real cooldowns and per-game limits in plain words', (
   assert.match(`${ROLE_CARDS['tanner'].win} ${ROLE_CARDS['tanner'].edgeNotes}`, /hang/i);
   assert.doesNotMatch(`${ROLE_CARDS['tanner'].win} ${ROLE_CARDS['tanner'].syntax} ${ROLE_CARDS['tanner'].edgeNotes}`, /Night 3/);
 
+});
+
+test('/help and role cards are GUI-only: bare /act panel guidance, no typed ability syntax, no /predict or /forge', () => {
+  // /help for /act itself: panel language, zero typed options.
+  assert.match(COMMAND_HELP.act, /^\/act - /);
+  assert.match(COMMAND_HELP.act, /interactive action panel/);
+  assert.match(COMMAND_HELP.act, /no typed options/);
+  assert.doesNotMatch(COMMAND_HELP.act, /ability:/);
+  assert.doesNotMatch(COMMAND_HELP.act, /player:</);
+  assert.doesNotMatch(COMMAND_HELP.act, /mode:/);
+  const actCard = getHelp('act', {});
+  assert.equal(actCard.kind, 'command');
+  assert.match(body(actCard), /action panel/);
+  assert.doesNotMatch(body(actCard), /ability:/);
+  // Deleted commands have no help card at all.
+  assert.equal(getHelp('predict', {}).kind, 'unknown-role', '/predict help must not exist');
+  assert.equal(getHelp('forge', {}).kind, 'unknown-role', '/forge help must not exist');
+  assert.ok(!Object.hasOwn(COMMAND_HELP, 'predict'));
+  assert.ok(!Object.hasOwn(COMMAND_HELP, 'forge'));
+  // Every role card guides to the panel (or says there is no action); none
+  // documents typed /act ability:... / player:... / mode:... syntax.
+  for (const [roleId, card] of Object.entries(ROLE_CARDS)) {
+    const text = `${card.syntax} ${card.edgeNotes}`;
+    assert.doesNotMatch(text, /ability:/, `${roleId} card documents typed ability syntax`);
+    assert.doesNotMatch(text, /\/act\s+(ability|player|mode|target):/, `${roleId} card documents typed /act options`);
+    assert.doesNotMatch(text, /player:<name>/, `${roleId} card documents typed player:<name>`);
+    assert.doesNotMatch(text, /\/predict\b/, `${roleId} card documents the deleted /predict command`);
+    assert.doesNotMatch(text, /\/forge\b/, `${roleId} card documents the deleted /forge command`);
+    if (/No night action|no night action|No action/i.test(card.syntax)) continue;
+    assert.match(card.syntax, /`\/act`/, `${roleId} card must point at the bare /act panel`);
+  }
+  // Spot-check the two panel-only abilities the brief calls out.
+  assert.match(ROLE_CARDS['monster-hunter'].syntax, /open `\/act`, choose Predict, and pick who the pack will maul from the menu/);
+  assert.match(ROLE_CARDS['forger-wolf'].syntax, /Open `\/act`.*choose Forge.*pop-up form/);
+  assert.match(ROLE_CARDS.seer.syntax, /Open `\/act` each night, choose Inspect, and pick a player from the menu/);
 });
 
 test('the /help card renderer is identical on the interaction and manager paths', () => {

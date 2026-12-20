@@ -60,17 +60,24 @@ describe('wiring: producer -> consumer gates', () => {
     const abilities = Object.keys(ABILITIES);
     // Surface commands, gated elsewhere: game/config/phase/close by Manage
     // Server, help is public, rumor/lastwords/myrole by the router's membership
-    // gate (COMMAND_ACCESS === 'player') plus their own alive checks, act and
-    // predict dispatch into ABILITIES (router refuses unknown names before
-    // submit), and taunt is role-checked directly in GameManager.taunt.
-    const surface = new Set(['game', 'help', 'config', 'phase', 'close', 'rumor', 'lastwords', 'myrole', 'act', 'taunt', 'predict']);
+    // gate (COMMAND_ACCESS === 'player') plus their own alive checks, act
+    // dispatches into ABILITIES when a panel control submits (router refuses
+    // unknown names before submit), and taunt is role-checked directly in
+    // GameManager.taunt. No ability name may also be a slash command:
+    // Predict and Forge live only in the panel.
+    const surface = new Set(['game', 'help', 'config', 'phase', 'close', 'rumor', 'lastwords', 'myrole', 'act', 'taunt']);
     const missing = built.filter((n) => !surface.has(n) && !abilities.includes(n));
     assert.deepEqual(missing, [], `commands with no ABILITIES gate (never role-checked): ${missing.join(', ')}`);
-    // The ability entry point must be registered; /predict is the one
-    // approved exception to "no ability is its own slash command".
+    assert.equal(built.length, 10, 'the command surface is 10 commands');
+    assert.ok(!built.includes('predict'), '/predict is deleted; Predict is a panel ability');
+    assert.ok(!built.includes('forge'), '/forge is deleted; Forge is a panel ability');
+    // The ability entry point must be registered as bare /act with no options.
     assert.ok(built.includes('act'), '/act must be the registered ability entry point');
+    const act = buildCommands().find((c) => c.toJSON().name === 'act').toJSON();
+    assert.equal(act.description, 'Open your role action panel');
+    assert.deepEqual(act.options ?? [], [], '/act takes zero slash options');
     const perAbility = built.filter((n) => abilities.includes(n));
-    assert.deepEqual(perAbility, ['predict'], `only /predict may be both an ability and a command: ${perAbility.join(', ')}`);
+    assert.deepEqual(perAbility, [], `no ability may also be a slash command: ${perAbility.join(', ')}`);
   });
 
   it('every role named in an ability gate exists in the role table', () => {

@@ -5,9 +5,9 @@
 //   1. Discord visibility (this file): `default_member_permissions` on the
 //      builder, plus per-guild command permission overwrites that point at the
 //      public @Werewolf Player role. The surface is kept small and fixed: one
-//      generic `/act` command replaces the per-role ability commands, and its
-//      autocomplete filters by the caller's current role (see
-//      GameManager.abilitiesFor). Admin commands stay behind Manage Server.
+//      generic `/act` command (no options) replaces the per-role ability
+//      commands: it opens the caller's role action panel, limited to
+//      GameManager.abilitiesFor. Admin commands stay behind Manage Server.
 //   2. Server-side authorization (GameManager.submit / router): membership,
 //      alive/dead, phase, role ownership, cooldowns. That layer is
 //      authoritative — hiding a command is UX, refusing it is correctness.
@@ -34,7 +34,6 @@ export const COMMAND_ACCESS = {
   lastwords: 'player',
   rumor: 'player',
   act: 'player',
-  predict: 'player',
   taunt: 'player',
 };
 
