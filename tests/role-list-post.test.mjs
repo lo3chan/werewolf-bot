@@ -208,7 +208,7 @@ describe('role-list-post: public pinned role composition per game', () => {
       'share #mason-lodge',
       'take over their role and win condition',
       'no night action',
-      'if you die while they live, they die too, and the fire chains',
+      'if you die while they live, they die too.',
       'You win only if hanged on the Day after that rolled Night',
     ]) {
       assert.ok(content.includes(needle), `missing description "${needle}" in:\n${content}`);

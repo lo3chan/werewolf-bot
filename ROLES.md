@@ -404,7 +404,7 @@ Team **Village Team (§4.2)** · alignment `village` · wolf-team member: no · 
 
 **Command syntax:** Action panel: Douse - pick 1 living player from the menu; one target, usable by day or by night while alive (a day-time douse arms the coming night).
 
-**Edge notes:** The Arsonist keeps only one doused target at a time; a later douse overwrites the previous one. When the Arsonist dies, the living doused target dies too, and if that target is another Arsonist the effect chains. With no douse, or a dead target, there is no retaliation.
+**Edge notes:** The Arsonist keeps only one doused target at a time; a later douse overwrites the previous one. When the Arsonist dies, the living doused target dies too. With no douse, or a dead target, there is no retaliation.
 
 #### Jesus (`jesus`)
 Team **Village Team (§4.2)** · alignment `village` · wolf-team member: no · den access: no · detects as Wolf: no · apprentice-eligible: no · kill power: no
@@ -477,7 +477,7 @@ Team **Neutral / Chaos (§4.3)** · alignment `solo` · wolf-team member: no · 
 | `trap` | Trapper | night | no target | config `trapperCharges` | Armed on yourself; kills 1 random attacking Wolf |
 | `revive` | Shaman | night | 1 dead player | 1/game | Returns a dead player at the next morning (restores @Alive, removes @Dead, removes #graveyard) |
 | `assassinate` | Assassin | any | 1 living player | 1/game | Instant kill any phase; then the Assassin becomes a plain Villager |
-| `douse` | Arsonist | night + day | 1 living player | day or night | One doused target at a time; when the Arsonist dies, that living target dies too (chains) |
+| `douse` | Arsonist | night + day | 1 living player | day or night | One doused target at a time; when the Arsonist dies, that living target dies too |
 | `resurrect` | Jesus (passive) | dawn | self | once when killed | Rises at the dawn three nights after death; then gains a Doctor-style heal each night |
 | `predict` | Monster Hunter | night | 1 living player | each night | Predicts the pack's original consensus maul target (even if a heal/ward stops that kill or a trap kills a wolf; an infection night resets the streak). Picked in the `/act` panel (Predict) |
 | `martyr` | Martyr | night | no target | 1/game, spent on activation | Redirects that night's pack maul to the Martyr (not infection or betray); original target(s) are spared and privately told. A heal/ward on the Martyr can still save him; a haunt-blocked activation still spends the charge with no redirect |

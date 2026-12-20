@@ -480,12 +480,30 @@ export function createRouter({ manager, io, log = console, isAdmin = null, onCon
     return interaction.reply({ ...body, flags: MessageFlags.Ephemeral });
   }
 
+  /**
+   * Submit one panel pick. A successful assassination is instant and spends
+   * the Assassin's identity in _assassinate(); the generic submit() only
+   * records a pending action, so GUI picks must go through assassinate().
+   * Returns { res, instant } so callers can suppress the "Change it" link
+   * that would reopen an ability the actor no longer owns.
+   */
+  async function submitPick(guildId, actorId, ability, targets, extra = {}) {
+    if (ability === 'assassinate') {
+      const targetId = targets?.[0];
+      const res = typeof manager.assassinate === 'function'
+        ? await manager.assassinate({ guildId, actorId, targetId })
+        : await manager.submit({ guildId, actorId, ability, targets });
+      return { res, instant: Boolean(res?.ok && typeof manager.assassinate === 'function') };
+    }
+    return { res: await manager.submit({ guildId, actorId, ability, targets, ...extra }), instant: false };
+  }
+
   /** Edit the ephemeral message into the submit confirmation + "Change it". */
-  async function editConfirmation(interaction, ability, content) {
+  async function editConfirmation(interaction, ability, content, { instant = false } = {}) {
     markAnswered(interaction);
     const body = {
       content: String(content ?? '').slice(0, 2000),
-      components: buttonRows([{ customId: `act:${ability}`, label: 'Change it', style: 'Secondary' }]),
+      components: instant ? [] : buttonRows([{ customId: `act:${ability}`, label: 'Change it', style: 'Secondary' }]),
       allowedMentions: { parse: [] },
     };
     if (interaction.deferred && !interaction.replied && typeof interaction.editReply === 'function') return interaction.editReply(body);
@@ -782,8 +800,8 @@ export function createRouter({ manager, io, log = console, isAdmin = null, onCon
         if (!picks.length) return ephemeral(interaction, 'Pick at least one target first.');
         await deferUpdateFor(interaction);
         clearPicks(guildId, userId);
-        const res = await manager.submit({ guildId, actorId: userId, ability: act.ability, targets: picks });
-        return editConfirmation(interaction, act.ability, res.content);
+        const { res, instant } = await submitPick(guildId, userId, act.ability, picks);
+        return editConfirmation(interaction, act.ability, res.content, { instant });
       }
       if (id.startsWith('actpage:')) {
         rememberPanelPage(guildId, userId, act.ability, act.page);
@@ -879,10 +897,10 @@ export function createRouter({ manager, io, log = console, isAdmin = null, onCon
       if (merged.length >= need) {
         await deferUpdateFor(interaction);
         clearPicks(guildId, userId);
-        const res = await manager.submit({
-          guildId, actorId: userId, ability: act.ability, targets: merged.slice(0, need),
-        });
-        return editConfirmation(interaction, act.ability, res.content);
+        const { res, instant } = await submitPick(
+          guildId, userId, act.ability, merged.slice(0, need),
+        );
+        return editConfirmation(interaction, act.ability, res.content, { instant });
       }
       const page = picksPageFor(guildId, userId, act.ability);
       rememberPick(guildId, userId, act.ability, merged, page);
@@ -930,8 +948,8 @@ export function createRouter({ manager, io, log = console, isAdmin = null, onCon
         }
       }
       clearPicks(guildId, userId);
-      const res = await manager.submit({ guildId, actorId: userId, ability: act.ability, targets, mode });
-      return editConfirmation(interaction, act.ability, res.content);
+      const { res, instant } = await submitPick(guildId, userId, act.ability, targets, { mode });
+      return editConfirmation(interaction, act.ability, res.content, { instant });
     }
     // §3 enum settings: apply the chosen value, then re-render the same tab.
     const sel = parseConfigSelect(id);

@@ -48,7 +48,7 @@ export const ROLE_DETAILS = Object.freeze({
   drunk: 'Village: win when every Wolf is dead. You look like a plain Villager until Night 3 (or the set night), when you awaken into the first free role from a pool.',
   apprentice: 'Village: win when every Wolf is dead. You have no power of your own; if your mentor dies for good, you take over their role and win condition.',
   villager: 'Village: win when every Wolf is dead. You have no night action; your weapons are your Day hanging vote and your voice in #village-square.',
-  arsonist: 'Village: win when every Wolf is dead. You can douse one player by day or night; if you die while they live, they die too, and the fire chains.',
+  arsonist: 'Village: win when every Wolf is dead. You can douse one player by day or night; if you die while they live, they die too.',
   jesus: 'Village passive: if killed, you rise again at the dawn three nights later. After returning, you can heal one other living player each night like a Doctor.',
 });
 
