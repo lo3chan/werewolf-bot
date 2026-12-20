@@ -119,8 +119,13 @@ describe('role-list-post: public pinned role composition per game', () => {
     assert.equal(new Set([run.pinnedRolesId, run.pinnedStoryId, run.pinnedPollId]).size, 3);
   });
 
-  it('reflects autobalanced roles including apprentice mentor label and duplicate counts', async () => {
-    const { io } = await startWith({ roles: null });
+  it('renders autobalanced-compatible roles including apprentice mentor label and duplicate counts', async () => {
+    const roles = [
+      'wolf', 'alpha-wolf', 'nightmare-wolf', 'seer', 'detective',
+      'doctor', 'apprentice:seer', 'mason', 'mason',
+      'villager', 'villager', 'necromancer',
+    ];
+    const { io } = await startWith({ roles });
     const posts = rolePostSends(io);
     assert.equal(posts.length, 1);
     const content = posts[0].content;

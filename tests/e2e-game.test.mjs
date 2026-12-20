@@ -69,7 +69,7 @@ describe('E2E-1 seven-player full game (§3.2 pre-start -> §5.2 night -> §7.1 
     assert.equal(roles7.length, 7);
     assert.equal(roles7.filter((r) => isWolfTeamMember(r)).length, 1); // 1 wolf-aligned
     assert.equal(roles7.filter((r) => r === 'seer' || r === 'detective').length, 1); // 1 info
-    assert.ok(roles7.includes('doctor')); // 1 protective
+    assert.ok(roles7.some((r) => r === 'doctor' || r === 'witch')); // 1 protective
     const v = validateSetup(ids.length, roles7);
     assert.equal(v.ok, true, JSON.stringify(v.errors));
     const displayRoles = Object.fromEntries(ids.map((id) => [id, DISPLAY[byUser[id]]]));

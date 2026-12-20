@@ -391,7 +391,9 @@ export function runtimeFromBoard(board) {
 function shuffle(list, rng) {
   const out = [...list];
   for (let i = out.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(rng() * (i + 1));
+    const raw = Number(rng());
+    const safe = Number.isFinite(raw) ? Math.min(Math.max(raw, 0), 1 - Number.EPSILON) : 0;
+    const j = Math.min(i, Math.floor(safe * (i + 1)));
     [out[i], out[j]] = [out[j], out[i]];
   }
   return out;
@@ -943,7 +945,10 @@ export class GameManager {
     // this server), so warning the lobby that admins can read them was false.
     const adminWarning = '';
 
-    const roles = autoBalance(playerIds.length, overrides);
+    if (playerIds.length < MIN_PLAYERS && !Array.isArray(overrides?.roles)) {
+      return { ok: false, content: '**Cannot start the game:**\n- Need at least 4 players to start (§3.2).' };
+    }
+    const roles = autoBalance(playerIds.length, overrides, this.rng);
 
     // §3.1 overrides (roleTweaks / config) must reach runtime state — before
     // this, `overrides.config` was silently dropped and trapperCharges etc.
