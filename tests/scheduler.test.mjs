@@ -11,7 +11,6 @@ import {
   computeNextFire,
   dawnLockout,
   maulConsensus,
-  buildWitchPingPayload,
   reminderAt,
   resolveMissedTransitions,
 } from '../src/scheduler/phases.js';
@@ -80,7 +79,7 @@ describe('phases: next-fire calc (§2.2)', () => {
   });
 });
 
-describe('phases: dawn lockout + witch ping (§5.3)', () => {
+describe('phases: dawn lockout (§5.3)', () => {
   const morning = Date.UTC(2026, 0, 15, 14, 0, 0);
 
   it('default 30min lockout math', () => {
@@ -91,7 +90,7 @@ describe('phases: dawn lockout + witch ping (§5.3)', () => {
     assert.equal(dawnLockout(morning, 45), morning - 45 * 60000);
   });
 
-  it('consensus triggers witch ping payload', () => {
+  it('unanimous maul votes report a consensus victim', () => {
     const votes = [
       { type: 'maul', actorId: 'w1', targetId: 'v9' },
       { type: 'maul', actorId: 'w2', targetId: 'v9' },
@@ -99,10 +98,6 @@ describe('phases: dawn lockout + witch ping (§5.3)', () => {
     const c = maulConsensus(votes);
     assert.equal(c.consensus, true);
     assert.equal(c.victimId, 'v9');
-    const ping = buildWitchPingPayload(c.victimId, dawnLockout(morning), morning);
-    assert.equal(ping.kind, 'witch-ping');
-    assert.equal(ping.victimId, 'v9');
-    assert.match(ping.message, /v9/);
   });
 
   it('split pack = no consensus; empty pack = AFK no-maul (§8.3)', () => {

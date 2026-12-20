@@ -209,7 +209,7 @@ function createSqliteStore(Stdlib, path) {
       return { ok: true, overwritten: existing != null, action: rowToAction(saved) };
     },
     // §5.3 Dawn Lockout Window: freeze wolf maul / alpha infect votes so the
-    // Witch ping payload can be built from a stable victim.
+    // pack's final choice is stable through dawn resolution.
     lockMaulAtDawn(gameId, night) {
       const info = q.lockMaul.run(gameId, night);
       return { locked: Number(info.changes) };

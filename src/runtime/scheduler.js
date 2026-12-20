@@ -2,8 +2,8 @@
 //
 // The store is the source of truth: every transition is persisted before the
 // timer is armed, so a restart reconciles instead of skipping a night. Two
-// timers can exist per game — the dawn lockout (wolf votes freeze, Witch gets
-// her ping) and the phase transition itself.
+// timers can exist per game — the dawn lockout (wolf votes freeze) and the
+// phase transition itself.
 
 import { resolveMissedTransitions, dawnLockout, reminderAt } from '../scheduler/phases.js';
 
@@ -71,7 +71,7 @@ export function createScheduler({ manager, store, clock = () => Date.now(), log 
       if (lockAt > clock()) {
         arm(`${gameId}:lock`, lockAt, async () => {
           log.info?.(`[scheduler] ${guildId}: dawn lockout — freezing wolf votes`);
-          await manager._maybeWitchPing?.(guildId, { atLockout: true });
+          await manager._lockPackVoteAtDawn?.(guildId);
         });
       }
     }

@@ -240,13 +240,13 @@ describe('runtime: night actions', () => {
     assert.equal(pending[0].targetId, doctor);
   });
 
-  it('§5.3 pings the Witch once consensus exists', async () => {
+  it('does not ping the Witch when the pack maul reaches consensus', async () => {
     const wolf = userWithRole(h.store, 'wolf');
     const seer = userWithRole(h.store, 'seer');
     const witch = userWithRole(h.store, 'witch');
     await h.manager.submit({ guildId: GUILD, actorId: wolf, ability: 'maul', targets: [seer] });
     const ping = h.io.calls.dms.find((d) => d.userId === witch && /settled on/.test(d.payload.content));
-    assert.ok(ping, 'witch must be pinged at consensus');
+    assert.equal(ping, undefined, 'witch ping is retired; no target info is pushed');
   });
 
   it('gates day-only abilities and role ownership', async () => {
@@ -780,7 +780,7 @@ describe('spec conformance: night outcomes reach Discord', () => {
       'the converted player is told privately');
   });
 
-  it('witch ward cannot stop an infection and does not spend the charge; witch is not pinged', async () => {
+  it('witch ward cannot stop an infection and does not spend the charge', async () => {
     const h = harness();
     await lobbyWith(h.manager, ['u1', 'u2', 'u3', 'u4', 'u5', 'u6', 'u7', 'u8']);
     await h.manager.start({
@@ -801,46 +801,13 @@ describe('spec conformance: night outcomes reach Discord', () => {
     h.io.calls.dms.length = 0;
     const sub = await h.manager.submit({ guildId: GUILD, actorId: alpha, ability: 'infect', targets: [victim] });
     assert.equal(sub.ok, true, sub.content);
-    await h.manager._maybeWitchPing(GUILD, { atLockout: false });
-    assert.ok(!h.io.calls.dms.some((d) => d.userId === witch && /settled on/.test(d.payload.content)),
-      'witch is not pinged with an infection or replaced maul target');
     await h.manager.resolveDawn(GUILD);
 
     assert.equal(roleOf(h.store, victim), 'wolf', 'infection still converts through the ward');
     assert.deepEqual(h.store.getGame(`guild:${GUILD}`).settings.flags.witchUsed ?? {}, {}, 'ward vs infection does not consume the charge');
   });
 
-  it('withholds the witch ping while a living Alpha can still infect, and never pings on an infection night', async () => {
-    const h = harness();
-    await lobbyWith(h.manager, ['u1', 'u2', 'u3', 'u4', 'u5', 'u6', 'u7', 'u8']);
-    await h.manager.start({
-      guildId: GUILD,
-      actorId: 'u1',
-      overrides: { roles: ['alpha-wolf', 'wolf', 'witch', 'seer', 'doctor', 'villager', 'villager', 'villager'] },
-    });
-    const alpha = userWithRole(h.store, 'alpha-wolf');
-    const wolf = h.store.getPlayers(`guild:${GUILD}`).find((p) => p.role === 'wolf').userId;
-    const witch = userWithRole(h.store, 'witch');
-    const victim = userWithRole(h.store, 'seer');
-
-    h.io.calls.dms.length = 0;
-    const maul = await h.manager.submit({ guildId: GUILD, actorId: wolf, ability: 'maul', targets: [victim] });
-    assert.equal(maul.ok, true, maul.content);
-    assert.ok(
-      !h.io.calls.dms.some((d) => d.userId === witch && /settled on/.test(d.payload.content)),
-      'no early ping naming a target the Alpha might still infect',
-    );
-
-    const infect = await h.manager.submit({ guildId: GUILD, actorId: alpha, ability: 'infect', targets: [victim] });
-    assert.equal(infect.ok, true, infect.content);
-    await h.manager._maybeWitchPing(GUILD, { atLockout: true });
-    assert.ok(
-      !h.io.calls.dms.some((d) => d.userId === witch && /settled on/.test(d.payload.content)),
-      'no ping at lockout when infection is pending',
-    );
-  });
-
-  it('sends the withheld witch ping at lockout when no infection is submitted', async () => {
+  it('dawn lockout freezes pack votes without pinging the Witch', async () => {
     const h = harness();
     await lobbyWith(h.manager, ['u1', 'u2', 'u3', 'u4', 'u5', 'u6', 'u7', 'u8']);
     await h.manager.start({
@@ -854,15 +821,11 @@ describe('spec conformance: night outcomes reach Discord', () => {
 
     h.io.calls.dms.length = 0;
     await h.manager.submit({ guildId: GUILD, actorId: wolf, ability: 'maul', targets: [victim] });
-    assert.ok(
-      !h.io.calls.dms.some((d) => d.userId === witch && /settled on/.test(d.payload.content)),
-      'ping is deferred until the lockout',
-    );
-    await h.manager._maybeWitchPing(GUILD, { atLockout: true });
-    assert.ok(
-      h.io.calls.dms.some((d) => d.userId === witch && /settled on/.test(d.payload.content)),
-      'ping fires at lockout once infection is ruled out',
-    );
+    h.manager._lockPackVoteAtDawn(GUILD);
+    const locked = h.store.getPendingActions(`guild:${GUILD}`, 1).find((a) => a.type === 'maul');
+    assert.equal(locked.locked, true, 'dawn lockout freezes the maul row');
+    assert.ok(!h.io.calls.dms.some((d) => d.userId === witch && /settled on/.test(d.payload.content)),
+      'no Witch ping at lockout');
   });
 });
 
@@ -1393,13 +1356,13 @@ describe('regressions: round-4 termination + post-win safety', () => {
 });
 
 describe('regressions: round-5 timer + stall-counter edges', () => {
-  it('the dawn-lockout witch ping is silent after the game ended', async () => {
+  it('the dawn-lockout lock timer is silent after the game ended', async () => {
     const h = harness();
     await lobbyWith(h.manager, ['u1', 'u2', 'u3', 'u4']);
     await h.manager.start({ guildId: GUILD, actorId: 'u1', overrides: { roles: ['wolf', 'seer', 'doctor', 'villager'] } });
     await h.manager.cancel({ guildId: GUILD, actorId: 'u1' });
     // The scheduler's :lock timer can still fire; it must not throw.
-    await h.manager._maybeWitchPing(GUILD, { atLockout: true });
+    await h.manager._lockPackVoteAtDawn(GUILD);
   });
 
   it('a hanging resets the deathless-night counter', async () => {
@@ -1502,7 +1465,7 @@ describe('regressions: round-6 D1/D2/D3', () => {
 
 // Workstream B: settings that the menu/commands advertise must change something
 // observable. Each test below fails on the pre-fix code (probe receipts in the
-// design note: three rumors accepted in one day, "tie-revote" closing the day
+// swarm report: three rumors accepted in one day, "tie-revote" closing the day
 // with no second ballot, forgerMode stored but never sent to the resolver,
 // Collaborator kept out of #wolf-den with the toggle on).
 describe('runtime: every advertised setting changes behaviour', () => {

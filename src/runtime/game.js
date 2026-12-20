@@ -33,9 +33,7 @@ import {
 } from '../scheduler/lifecycle.js';
 import {
   computeNextFire,
-  dawnLockout,
   maulConsensus,
-  buildWitchPingPayload,
   DEFAULT_ZONE,
 } from '../scheduler/phases.js';
 import { resolveNight } from '../engine/resolver.js';
@@ -1476,10 +1474,8 @@ export class GameManager {
     const used = { ...(flags.lastUse ?? {}), [`${ability}:${actorId}`]: night };
     this._patchFlags(guildId, { counts: ledger, lastUse: used });
 
-    // §5.3: consensus (or the dawn lockout) triggers the Witch ping.
     if (ability === 'maul' || ability === 'infect') {
       await this._refreshPackVote(guildId);
-      await this._maybeWitchPing(guildId);
     }
 
     // One message per ability, in the player's language. "`/inspect` recorded
@@ -1626,50 +1622,12 @@ export class GameManager {
     }
   }
 
-  /** §5.3 witch ping: fires once per night, at consensus or lockout. */
-  async _maybeWitchPing(guildId, { atLockout = false } = {}) {
-    // The dawn-lockout timer can fire after the game ended (win/cancel): the
-    // scheduler must not see a throw for a game that is already gone (r5 A).
+  /** §5.3 dawn lockout: freeze the pack's maul/infect votes; safe if the game ended. */
+  _lockPackVoteAtDawn(guildId) {
     const game = this._game(guildId);
     if (!game) return;
-    const gameId = this.gameIdFor(guildId);
-    const run = this._run(game);
-    if (run.witchPingedNight === (run.night ?? 1)) return;
-    const night = run.night ?? 1;
-    // Infection replaces the pack maul and is a conversion, not a kill:
-    // protections cannot stop it, so never ping the Witch on an infection night.
-    const pendingActions = this.store.getPendingActions(gameId, night);
-    if (pendingActions.some((a) => a.type === 'infect')) {
-      if (atLockout) this.store.lockMaulAtDawn(gameId, night);
-      return;
-    }
-    // Once maul consensus exists the Witch gets a DM naming the victim. If a
-    // living Alpha can still choose to infect later tonight, that DM would
-    // reveal a target the pack ends up converting instead of mauling. Hold the
-    // ping until the lockout freezes the pack's choice; if infection is
-    // submitted before then, the check above silences the ping for the night.
-    const alphaCanStillInfect = !atLockout && this._players(guildId).some((p) =>
-      p.alive
-      && String(p.role ?? '').split(':')[0] === 'alpha-wolf'
-      && this.abilityRefusal(guildId, p.userId, 'infect') === null);
-    if (alphaCanStillInfect) return;
-    const maulActions = pendingActions.filter((a) => a.type === 'maul');
-    const votes = maulActions.map((a) => ({ type: 'maul', targetId: a.targetId }));
-    const consensus = maulConsensus(votes);
-    if (!consensus.consensus && !atLockout) return;
-
-    const witch = this._players(guildId).find((p) => p.alive && String(p.role).split(':')[0] === 'witch');
-    if (!witch) return;
-    if (game.settings.flags?.witchUsed?.[String(witch.userId)]) return; // charge spent: no ping
-
-    if (atLockout) this.store.lockMaulAtDawn(gameId, night);
-    if (!consensus.victimId || String(consensus.victimId) === KILL_NO_ONE_ID) return;
-
-    const timer = this.store.getTimer(gameId);
-    const morningMs = timer ? Date.parse(timer.nextFireAtUTC) : this.clock();
-    const payload = buildWitchPingPayload(consensus.victimId, dawnLockout(morningMs, game.settings.dawnLockoutMin), morningMs);
-    await this.io.dm(witch.userId, { content: payload.message });
-    this._patchRun(guildId, { witchPingedNight: night });
+    const night = this._run(game).night ?? 1;
+    this.store.lockMaulAtDawn(this.gameIdFor(guildId), night);
   }
 
   // ------------------------------------------------------------------- dawn

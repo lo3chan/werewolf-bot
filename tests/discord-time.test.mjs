@@ -17,7 +17,6 @@ import {
   nextPhaseTimes,
   nextMorningAndNight,
 } from '../src/time/discordTime.js';
-import { buildWitchPingPayload } from '../src/scheduler/phases.js';
 import { getHelp, toHelpResponse } from '../src/social/help.js';
 import { buildMenuPayload } from '../src/runtime/menu.js';
 import { createRouter } from '../src/runtime/router.js';
@@ -116,21 +115,6 @@ test('Schedule tab shows the setting plus its next Discord occurrence', () => {
   ).embed.description;
   const chicagoMorning = nextClockOccurrence(NOW, '06:30', 'America/Chicago');
   assert.ok(custom.includes(`Morning Start: **06:30 ET** - next ${when(chicagoMorning)}`), custom);
-});
-
-test('witch ping carries lock and dawn Discord timestamps', () => {
-  const lockAt = NOW;
-  const morningAt = NOW + 30 * 60000;
-  const ping = buildWitchPingPayload('v9', lockAt, morningAt);
-  assert.equal(ping.kind, 'witch-ping');
-  assert.equal(ping.victimId, 'v9');
-  assert.equal(ping.lockAtUTC, new Date(lockAt).toISOString());
-  assert.equal(ping.resolvesAtUTC, new Date(morningAt).toISOString());
-  assert.match(ping.message, /The wolves have settled on <@v9>\./);
-  assert.ok(ping.message.includes(`(${rel(lockAt)}; ${shortTime(lockAt)})`), ping.message);
-  assert.ok(ping.message.includes(`Dawn resolves ${rel(morningAt)}.`), ping.message);
-  assert.match(ping.message, /\/witch (save|curse|ward)|ward.*curse|curse.*ward/i);
-  assert.doesNotMatch(ping.message, /\/witch save or \/witch kill/);
 });
 
 function fakeInteraction(options = {}) {

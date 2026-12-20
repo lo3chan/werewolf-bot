@@ -24,7 +24,6 @@ import {
   computeNextFire,
   dawnLockout,
   maulConsensus,
-  buildWitchPingPayload,
   reminderAt,
   isOverdue,
   resolveMissedTransitions,
@@ -428,13 +427,9 @@ describe('blind §2.2 next-fire + §5.3 lockout ordering', () => {
     assert.equal(dawnLockout(morning, 45), morning - 45 * 60000);
   });
 
-  it('witch ping payload carries victim + ISO timestamps (§5.3)', () => {
+  it('lockout ordering and overdue checks hold (§5.3)', () => {
     const morning = Date.UTC(2026, 0, 15, 14, 0, 0);
-    const p = buildWitchPingPayload('v9', dawnLockout(morning), morning);
-    assert.equal(p.kind, 'witch-ping');
-    assert.equal(p.victimId, 'v9');
-    assert.equal(p.lockAtUTC, new Date(morning - 30 * 60000).toISOString());
-    assert.equal(p.resolvesAtUTC, new Date(morning).toISOString());
+    assert.equal(dawnLockout(morning), morning - 30 * 60000);
     assert.ok(isOverdue(morning, morning));
     assert.ok(!isOverdue(morning - 1, morning));
   });

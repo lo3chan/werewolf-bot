@@ -430,8 +430,8 @@ ok(
   }
   {
     const gm5 = fs.readFileSync(path.join(repoRoot, 'src/runtime/game.js'), 'utf8');
-    ok('the witch-ping timer survives a dead game',
-      gm5.includes('async _maybeWitchPing(guildId') && /const game = this\._game\(guildId\);\s*\n\s*if \(!game\) return;/.test(gm5));
+    ok('the dawn-lockout timer survives a dead game',
+      gm5.includes('_lockPackVoteAtDawn(guildId') && /const game = this\._game\(guildId\);\s*\n\s*if \(!game\) return;/.test(gm5));
     ok('a hanging resets the stall counter', /cause: 'hanging' \}\);[\s\S]{0,300}staleNights: 0/.test(gm5));
     const ix5 = fs.readFileSync(path.join(repoRoot, 'src/runtime/health.js'), 'utf8');
     ok('healthz reports the registered command count', /commands: getCommands\?\.\(\) \?\? null/.test(ix5));

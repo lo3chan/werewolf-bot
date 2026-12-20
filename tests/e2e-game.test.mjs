@@ -16,7 +16,7 @@ import { autoBalance, validateSetup } from '../src/engine/autobalance.js';
 import { resolveNight } from '../src/engine/resolver.js';
 import { checkWin } from '../src/engine/wincheck.js';
 import {
-  computeNextFire, dawnLockout, maulConsensus, buildWitchPingPayload,
+  computeNextFire, dawnLockout, maulConsensus,
   isOverdue, resolveMissedTransitions, etWallToUtcMs, parseETTime,
 } from '../src/scheduler/phases.js';
 import {
@@ -345,7 +345,7 @@ describe('E2E-5 mid-game restart: crash recovery from file-backed db (§2.2)', (
     }
   });
 
-  it('phase math: anchors, dawn lockout, witch ping, overdue (§2.2 + §5.3)', () => {
+  it('phase math: anchors, dawn lockout, overdue (§2.2 + §5.3)', () => {
     const nowMs = Date.now();
     const morning = parseETTime('09:00', nowMs);
     const before = morning - 60e3;
@@ -356,9 +356,6 @@ describe('E2E-5 mid-game restart: crash recovery from file-backed db (§2.2)', (
     const mc = maulConsensus([{ type: 'maul', targetId: 'v1' }, { type: 'maul', targetId: 'v1' }]);
     assert.deepEqual(mc, { consensus: true, victimId: 'v1', reason: 'consensus' });
     assert.equal(maulConsensus([{ type: 'maul', targetId: 'a' }, { type: 'maul', targetId: 'b' }]).reason, 'split');
-    const ping = buildWitchPingPayload('v1', dawnLockout(morning, 30), morning); // §5.3 witch ping
-    assert.equal(ping.victimId, 'v1');
-    assert.ok(ping.message.includes('v1'));
     assert.equal(isOverdue(nowMs, nowMs - 1), true);
     const wall = etWallToUtcMs({ year: 2026, month: 6, day: 15 }, '09:00');
     assert.ok(Number.isFinite(wall));

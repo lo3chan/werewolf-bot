@@ -1,11 +1,9 @@
 // Daily phase scheduler — Spec v2 §2.2 "Daily Phase Schedule (Eastern Time)"
-// and §5.3 "Solving Async Witch Timing".
+// and §5.3 "Dawn Lockout Window".
 //
 // Pure functions + injectable clock (`nowMs`, default Date.now()) so the whole
 // module is unit-testable without timers or Discord. DST is honored via the
 // Intl API against the IANA zone (default America/New_York); no dependencies.
-
-import { rel, shortTime } from '../time/discordTime.js';
 
 export const DEFAULT_ZONE = 'America/New_York';
 
@@ -105,9 +103,8 @@ export function dawnLockout(morningFireAtMs, lockoutMin = 30) {
 }
 
 /**
- * §5.3: as soon as wolves reach consensus OR the lockout hits, the Witch gets
- * an ephemeral ping showing the doomed victim. Consensus = every submitted
- * maul vote names the same target (AFK/zero votes = no consensus, no maul).
+ * Consensus = every submitted maul vote names the same target (AFK/zero votes =
+ * no consensus, no maul).
  */
 export function maulConsensus(maulActions) {
   const votes = (maulActions ?? []).filter((a) => a.type === 'maul' && a.targetId);
@@ -115,20 +112,6 @@ export function maulConsensus(maulActions) {
   const targets = new Set(votes.map((v) => v.targetId));
   if (targets.size === 1) return { consensus: true, victimId: votes[0].targetId, reason: 'consensus' };
   return { consensus: false, victimId: null, reason: 'split' };
-}
-
-/** Build the Witch ping payload sent at consensus/lockout (§5.3). */
-export function buildWitchPingPayload(victimId, lockAtMs, morningFireAtMs) {
-  return {
-    kind: 'witch-ping',
-    victimId,
-    lockAtUTC: new Date(lockAtMs).toISOString(),
-    resolvesAtUTC: new Date(morningFireAtMs).toISOString(),
-    message:
-      `The wolves have settled on <@${victimId}>. ` +
-      `You have until morning (${rel(lockAtMs)}; ${shortTime(lockAtMs)}) to use /act ability:witch mode:ward (free to place or move) or mode:curse (spends your one charge). ` +
-      `Dawn resolves ${rel(morningFireAtMs)}.`,
-  };
 }
 
 /** Optional 1-hour phase-lock reminder ping (§3.1 Schedule settings). */
