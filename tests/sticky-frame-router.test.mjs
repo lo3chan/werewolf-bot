@@ -114,7 +114,7 @@ describe('parseActionComponent actclear:', () => {
 describe('buildActionPanel sticky frame status', () => {
   it('with stickyFrameId: sticky line names the target and a Danger Remove frame button precedes alternates', () => {
     const panel = framePanel({ stickyFrameId: 'u2', alternates: ['maul'] });
-    assert.match(panel.content, /Sticky frame: \*\*Alice\*\* \(sticky: persists until you switch or remove it\)\./);
+    assert.match(panel.content, /Sticky frame: \*\*Alice\*\* \(active now; persists until you switch or remove it\)\./);
     const clear = (panel.buttons ?? []).find((b) => b.customId === 'actclear:frame');
     assert.deepEqual(clear, { customId: 'actclear:frame', label: 'Remove frame', style: 'Danger' });
     assert.ok(
@@ -191,6 +191,8 @@ describe('buildActionPanel pending summary', () => {
 describe('router actclear:frame button', () => {
   it('submits [FRAME_CLEAR_ID] for frame and edits to the confirmation with Change it', async () => {
     const h = await startedGame();
+    // Seed a live sticky frame so the round-1 redundant-Remove guard admits this click.
+    h.manager._patchFlags(GUILD, { framed: [h.store.getPlayers(`guild:${GUILD}`).find((p) => String(p.userId) !== h.shaman).userId] });
     const calls = [];
     const original = h.manager.submit.bind(h.manager);
     h.manager.submit = async (args) => { calls.push(args); return original(args); };
@@ -207,6 +209,8 @@ describe('router actclear:frame button', () => {
 
   it('refuses actclear for a non-frame ability without submitting', async () => {
     const h = await startedGame();
+    // Seed a live sticky frame so the round-1 redundant-Remove guard admits this click.
+    h.manager._patchFlags(GUILD, { framed: [h.store.getPlayers(`guild:${GUILD}`).find((p) => String(p.userId) !== h.shaman).userId] });
     const calls = [];
     const original = h.manager.submit.bind(h.manager);
     h.manager.submit = async (args) => { calls.push(args); return original(args); };
@@ -219,6 +223,8 @@ describe('router actclear:frame button', () => {
 
   it('refuses a foreign user clicking Remove frame (panelRefusal gate)', async () => {
     const h = await startedGame();
+    // Seed a live sticky frame so the round-1 redundant-Remove guard admits this click.
+    h.manager._patchFlags(GUILD, { framed: [h.store.getPlayers(`guild:${GUILD}`).find((p) => String(p.userId) !== h.shaman).userId] });
     const calls = [];
     const original = h.manager.submit.bind(h.manager);
     h.manager.submit = async (args) => { calls.push(args); return original(args); };
@@ -234,6 +240,7 @@ describe('router actclear:frame button', () => {
 
   it('reopened panel after a clear shows none set (store round-trip)', async () => {
     const h = await startedGame();
+    h.manager._patchFlags(GUILD, { framed: [h.store.getPlayers(`guild:${GUILD}`).find((p) => String(p.userId) !== h.shaman).userId] });
     const ix = interaction({ type: 'button', customId: 'actclear:frame', userId: h.shaman });
     await h.router.handle(ix);
     assert.match(String(ix.replies.at(-1)?.content ?? ''), /cleared your sticky frame/i);
@@ -241,5 +248,30 @@ describe('router actclear:frame button', () => {
     const open = interaction({ type: 'command', commandName: 'act', userId: h.shaman });
     await h.router.handle(open);
     assert.match(String(open.replies.at(-1)?.content ?? ''), /Remove frame \(clears at next resolution\)/);
+  });
+});
+
+describe('router /act panel sticky gate (round-1 B4)', () => {
+  it('dead framed target shows "none set" with no Remove button; living target shows active now', async () => {
+    const h = await startedGame();
+    const gid = `guild:${GUILD}`;
+    const other = h.store.getPlayers(gid).find((p) => String(p.userId) !== h.shaman);
+    assert.ok(other, 'a non-shaman player exists');
+
+    // Alive framed target: the /act panel names it active now (B4 gate admits).
+    h.manager._patchFlags(GUILD, { framed: [other.userId] });
+    let open = interaction({ type: 'command', commandName: 'act', userId: h.shaman });
+    await h.router.handle(open);
+    let body = String(open.replies.at(-1)?.content ?? '');
+    assert.match(body, /Sticky frame: \*\*.+\*\* \(active now; persists until you switch or remove it\)\./, 'living framed target shows the active sticky line');
+    assert.ok(buttonIds(open.replies.at(-1)).includes('actclear:frame'), 'living framed target keeps the Remove frame button');
+
+    // Dead framed target: the gate hides the sticky slot entirely.
+    h.store.setAlive(gid, other.userId, false);
+    open = interaction({ type: 'command', commandName: 'act', userId: h.shaman });
+    await h.router.handle(open);
+    body = String(open.replies.at(-1)?.content ?? '');
+    assert.match(body, /Sticky frame: none set\./, 'dead framed target shows none set');
+    assert.ok(!buttonIds(open.replies.at(-1)).includes('actclear:frame'), 'no Remove frame button for a dead framed target');
   });
 });

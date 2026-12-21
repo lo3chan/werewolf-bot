@@ -178,40 +178,104 @@ export function resolveNight(state, actions = {}) {
   // switches it to someone else or removes it (FRAME_CLEAR_ID). A night with
   // no frame submission leaves the frame exactly where it is. Because the
   // frame is the role's one lasting effect, it is not erased if the Framer
-  // dies; only a living Framer can switch or remove it.
+  // dies; only a living Framer can switch or remove it (or a day-time pick
+  // made while alive, even if the Framer died before nightfall).
   // Target registers as Wolf to Seer AND Detective; Wolf Seer Sniff still sees
   // the exact role. Framing a Wolf/Collaborator does not invert anything (§8.2).
-  const framed = new Set(Array.isArray(F.framed) ? F.framed : []);
+  //
+  // Round-1 review fixes (A1-A3):
+  //  - A1: seed pruning — only string ids in F.framed naming a CURRENTLY
+  //    LIVING player survive; the rest is dropped and audited. A framed corpse
+  //    must not hold the sticky slot forever or be re-framed after a revive.
+  //  - A2: frame entries may be strings (legacy), {target}/{targetId} objects,
+  //    or runtime pairs {actor, target, dayPick}. Legacy entries are honored
+  //    when any living Framer exists and at least one is not blocked.
+  //  - A3: entries are processed sequentially; last writer wins. An invalid
+  //    pick from a valid actor (missing/dead/self) clears the frame instead
+  //    of silently retaining the previous target.
+  const livingPlayerIds = new Set(state.players.filter((p) => p.alive).map((p) => p.id));
+  const framed = new Set();
+  let seedDropped = false;
+  for (const id of Array.isArray(F.framed) ? F.framed : []) {
+    if (typeof id === 'string' && livingPlayerIds.has(id)) framed.add(id);
+    else seedDropped = true;
+  }
+  if (seedDropped) step(3, 'frame-cleared', 'Sticky frame cleared — target is no longer alive.');
   {
     const frames = asArray(actions.frames);
     const framers = state.players.filter((p) => p.alive && p.role === 'wolf-shaman');
-    const clearRequested = frames.some((raw) => String(typeof raw === 'string' ? raw : raw?.target ?? raw?.targetId ?? '') === FRAME_CLEAR_ID);
-    const picks = frames.filter((raw) => String(typeof raw === 'string' ? raw : raw?.target ?? raw?.targetId ?? '') !== FRAME_CLEAR_ID);
-    if (framers.length === 0) {
-      if (frames.length > 0) step(3, 'frame-ignored', 'No living Wolf Shaman; sticky frame unchanged.');
-      else step(3, 'frame-persist', framed.size > 0 ? `Sticky frame remains on ${[...framed].join(', ')} (no living Wolf Shaman).` : 'No sticky frame set (no living Wolf Shaman).');
-    } else if (frames.length === 0) {
-      step(3, 'frame-persist', framed.size > 0 ? `Sticky frame remains on ${[...framed].join(', ')}.` : 'No sticky frame set.');
-    } else if (framers.every((f) => blocked.has(f.id))) {
-      step(3, 'frame-blocked', 'Framer haunted; sticky frame unchanged.');
-    } else {
-      const next = new Set();
-      for (const raw of picks) {
-        const t = typeof raw === 'string' ? raw : raw?.target ?? raw?.targetId;
-        if (!t) continue;
-        if (!wasAlive(t)) { step(3, 'frame-ignored', `Frame target ${t} not alive.`); continue; }
-        next.add(String(t));
-        step(3, 'frame', `${t} framed — sticky: reads as Wolf until switched or removed.`);
+    const frameActorOf = (raw) => {
+      if (typeof raw === 'string') return null;
+      return raw?.actor ?? raw?.actorId ?? null;
+    };
+    const frameTargetOf = (raw) => (
+      typeof raw === 'string' ? raw : raw?.target ?? raw?.targetId ?? ''
+    );
+    const isDayPick = (raw) => typeof raw === 'object' && raw !== null && raw.dayPick === true;
+    // A named action is admissible when its actor is a living Framer, or a
+    // day-time pick by a Framer who was alive at submit time but has since
+    // died (honored per A2 so day Remove/switch is not silently voided).
+    const canFrame = (actor) => {
+      const p = byId.get(actor);
+      if (!p || p.role !== 'wolf-shaman') return 'unknown';
+      if (p.alive) return blocked.has(actor) ? 'blocked' : 'ok';
+      return 'dead';
+    };
+    let acted = false;
+    for (const raw of frames) {
+      const actor = frameActorOf(raw);
+      const t = String(frameTargetOf(raw) ?? '');
+      if (actor != null) {
+        const verdict = canFrame(actor);
+        if (verdict === 'unknown') {
+          step(3, 'frame-ignored', `Frame action from non-Framer ${actor} ignored.`);
+          continue;
+        }
+        if (verdict === 'dead' && !isDayPick(raw)) {
+          step(3, 'frame-ignored', `Frame action from ${actor}, a dead Framer, ignored.`);
+          continue;
+        }
+        if (verdict === 'blocked') {
+          step(3, 'frame-blocked', `Framer ${actor} haunted; sticky frame unchanged.`);
+          continue;
+        }
+        // verdict 'ok', or a honored day pick from a now-dead Framer.
+      } else {
+        // Actorless legacy entry: any living Framer can drive it.
+        if (framers.length === 0) {
+          step(3, 'frame-ignored', 'No living Wolf Shaman; sticky frame unchanged.');
+          continue;
+        }
+        if (framers.every((f) => blocked.has(f.id))) {
+          step(3, 'frame-blocked', 'Framer haunted; sticky frame unchanged.');
+          continue;
+        }
       }
-      if (next.size > 0) {
-        framed.clear();
-        for (const t of next) framed.add(t);
-      } else if (clearRequested) {
+      acted = true;
+      if (t === FRAME_CLEAR_ID) {
         framed.clear();
         step(3, 'frame-cleared', 'Framer removed the sticky frame.');
-      } else {
-        step(3, 'frame-ignored', 'No valid frame target; sticky frame unchanged.');
+        continue;
       }
+      // A pick. Self-frame is rejected for engine/runtime parity; a dead or
+      // missing target cannot be framed either. Either way the valid actor
+      // tried to move the frame, so the stale target is cleared.
+      if (actor != null && String(t) === String(actor)) {
+        framed.clear();
+        step(3, 'frame-ignored', `Frame target ${t} is the Framer themselves; sticky frame cleared.`);
+        continue;
+      }
+      if (!t || !wasAlive(t)) {
+        framed.clear();
+        step(3, 'frame-ignored', `Frame target ${t || '(none)'} not alive; sticky frame cleared.`);
+        continue;
+      }
+      framed.clear();
+      framed.add(String(t));
+      step(3, 'frame', `${t} framed — sticky: reads as Wolf until switched or removed.`);
+    }
+    if (!acted) {
+      step(3, 'frame-persist', framed.size > 0 ? `Sticky frame remains on ${[...framed].join(', ')}.` : 'No sticky frame set.');
     }
     F.framed = [...framed];
   }

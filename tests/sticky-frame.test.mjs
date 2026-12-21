@@ -19,7 +19,12 @@ import assert from 'node:assert/strict';
 import { resolveNight } from '../src/engine/resolver.js';
 import { FRAME_CLEAR_ID } from '../src/engine/roles.js';
 import { openDb } from '../src/store/db.js';
+import { readFileSync } from 'node:fs';
 import { GameManager, ABILITIES } from '../src/runtime/game.js';
+import { buildActionPanel } from '../src/runtime/actionPanel.js';
+import { ROLE_DETAILS } from '../src/social/roleDescriptions.js';
+import { roleBrief } from '../src/social/briefs.js';
+import { ROLE_CARDS } from '../src/social/help.js';
 
 // ---------------------------------------------------------------- engine ---
 
@@ -229,6 +234,110 @@ describe('sticky frame engine (resolveNight)', () => {
     assert.equal(out.results.seer.b, 'Not Wolf', 'blocked switch target reads clean');
     assert.ok(step3(out).includes('frame-blocked'), `audit step 3 has frame-blocked: ${step3(out)}`);
   });
+
+  it('A1: a dead sticky target is auto-pruned; a later revive does not restore the frame', () => {
+    const state = stickyState();
+    resolveNight(state, { frames: 'a' });
+    assert.deepEqual(state.flags.framed, ['a']);
+
+    // A is mauled elsewhere / dies off-resolution. Next night, no frame
+    // action at all: the seed is pruned with an audited frame-cleared.
+    state.players.find((p) => p.id === 'a').alive = false;
+    state.night = 2;
+    let out = resolveNight(state, { inspects: { actor: 's', target: 'a' } });
+    assert.deepEqual(state.flags.framed, [], 'dead framed target pruned from the sticky slot');
+    assert.ok(step3(out).includes('frame-cleared'), `audit step 3 has frame-cleared: ${step3(out)}`);
+
+    // A revives later. The frame is gone for good; the Seer reads clean.
+    state.players.find((p) => p.id === 'a').alive = true;
+    state.night = 3;
+    out = resolveNight(state, { inspects: { actor: 's', target: 'a' } });
+    assert.deepEqual(state.flags.framed, [], 'revived target does not regain the frame');
+    assert.equal(out.results.seer.a, 'Not Wolf', 'revived A reads clean to the Seer');
+  });
+
+  it('A3: two framers, one haunted: haunted-only picks are blocked; unblocked picks never union', () => {
+    const players = [
+      P('s', 'seer'), P('f1', 'wolf-shaman'), P('f2', 'wolf-shaman'),
+      P('n', 'nightmare-wolf'), P('w', 'wolf'),
+      P('a', 'villager'), P('b', 'villager'), P('c', 'villager'), P('d', 'villager'),
+    ];
+    const state = { night: 1, players, flags: {} };
+    resolveNight(state, { frames: { actor: 'f1', target: 'a' } });
+    assert.deepEqual(state.flags.framed, ['a']);
+
+    // Only the haunted Framer submits: blocked, old frame untouched.
+    state.night = 2;
+    let out = resolveNight(state, {
+      frames: { actor: 'f2', target: 'b' },
+      haunts: 'f2',
+      inspects: { actor: 's', target: 'a' },
+    });
+    assert.deepEqual(state.flags.framed, ['a'], 'haunted framer pick leaves the old frame');
+    assert.ok(step3(out).includes('frame-blocked'), `audit step 3 has frame-blocked: ${step3(out)}`);
+    assert.equal(out.results.seer.a, 'Wolf');
+
+    // Both framers submit unblocked picks: last writer wins, never a union.
+    state.night = 3;
+    out = resolveNight(state, {
+      frames: [
+        { actor: 'f1', target: 'a' },
+        { actor: 'f2', target: 'b' },
+      ],
+      inspects: [
+        { actor: 's', target: 'a' },
+        { actor: 's', target: 'b' },
+      ],
+    });
+    assert.equal(state.flags.framed.length, 1, 'two picks never union into two framed targets');
+    assert.deepEqual(state.flags.framed, ['b'], 'last valid pick wins');
+    assert.equal(out.results.seer.b, 'Wolf');
+  });
+
+  it('A3: a self-frame pick from a valid actor clears the sticky frame (parity)', () => {
+    const state = stickyState();
+    resolveNight(state, { frames: { actor: 'f', target: 'a' } });
+    assert.deepEqual(state.flags.framed, ['a']);
+
+    state.night = 2;
+    const out = resolveNight(state, {
+      frames: { actor: 'f', target: 'f' },
+      inspects: [
+        { actor: 's', target: 'a' },
+        { actor: 's', target: 'f' },
+      ],
+    });
+    assert.deepEqual(state.flags.framed, [], 'self-frame clears rather than retaining the old target');
+    assert.equal(out.results.seer.a, 'Not Wolf');
+    assert.equal(out.results.seer.f, 'Wolf', 'the Framer still reads Wolf as a wolf, not via a frame');
+  });
+
+  it('A3: a mixed clear+pick resolves in order; a final clear emits frame-cleared', () => {
+    const state = stickyState();
+    resolveNight(state, { frames: { actor: 'f', target: 'a' } });
+
+    state.night = 2;
+    let out = resolveNight(state, {
+      frames: [
+        { actor: 'f', target: 'b' },
+        { actor: 'f', target: FRAME_CLEAR_ID },
+      ],
+      inspects: { actor: 's', target: 'b' },
+    });
+    assert.deepEqual(state.flags.framed, [], 'final clear wins over an earlier pick');
+    assert.ok(step3(out).includes('frame-cleared'), `audit step 3 has frame-cleared: ${step3(out)}`);
+    assert.equal(out.results.seer.b, 'Not Wolf');
+
+    // And the reverse order: pick last leaves exactly that target.
+    state.night = 3;
+    out = resolveNight(state, {
+      frames: [
+        { actor: 'f', target: FRAME_CLEAR_ID },
+        { actor: 'f', target: 'c' },
+      ],
+    });
+    assert.deepEqual(state.flags.framed, ['c'], 'final pick wins over an earlier clear');
+  });
 });
 
 // --------------------------------------------------------------- runtime ---
@@ -377,5 +486,167 @@ describe('sticky frame runtime (day/night GameManager)', () => {
     const dawn = await h.manager.resolveDawn(GUILD);
     assert.ok(dawn, 'dawn resolved');
     assert.deepEqual(framedFlag(h.manager), [], 'flags.framed empty after the clear resolves');
+  });
+
+  it('E1: a dead framed target hides the panel sticky slot (dead-target auto-prune surface)', async () => {
+    const h = await runtimeGame();
+    const framer = h.withRole('wolf-shaman').userId;
+    const victim = h.withRole('villager').userId;
+    const gid = h.manager.gameIdFor(GUILD);
+
+    h.store.markPhase(`guild:${GUILD}`, 'night');
+    const set = await h.manager.submit({ guildId: GUILD, actorId: framer, ability: 'frame', targets: [victim] });
+    assert.equal(set.ok, true, set.content);
+    await h.manager.resolveDawn(GUILD);
+    assert.deepEqual(framedFlag(h.manager), [victim], 'frame active before the target dies');
+
+    // The framed player dies (e.g. mauled). The panel must not offer a
+    // Remove for a corpse; the engine prune audited above clears the slot.
+    h.store.setAlive(gid, victim, false);
+    const card = await h.manager.myrole({ guildId: GUILD, userId: framer });
+    assert.equal(card.ok, true, card.content);
+    const panelText = card.panel?.content ?? '';
+    assert.match(panelText, /Sticky frame: none set\./, `dead framed target hides the sticky slot:\n${panelText}`);
+    assert.ok(
+      !(card.panel?.buttons ?? []).some((b) => b.customId === 'actclear:frame'),
+      'no Remove frame button is offered for a dead framed target',
+    );
+  });
+
+  it('E3: a day pick whose target is hanged that day clears the old frame at dawn', async () => {
+    const h = await runtimeGame();
+    const framer = h.withRole('wolf-shaman').userId;
+    const oldVictim = h.withRole('villager').userId;
+    const gid = h.manager.gameIdFor(GUILD);
+
+    // Night 1: frame A at dawn.
+    h.store.markPhase(`guild:${GUILD}`, 'night');
+    await h.manager.submit({ guildId: GUILD, actorId: framer, ability: 'frame', targets: [oldVictim] });
+    await h.manager.resolveDawn(GUILD);
+    assert.deepEqual(framedFlag(h.manager), [oldVictim]);
+
+    // Day 2: re-pick B for the coming night, then the village hangs B.
+    const dayPick = h.withRole('detective').userId;
+    const pick = await h.manager.submit({ guildId: GUILD, actorId: framer, ability: 'frame', targets: [dayPick] });
+    assert.equal(pick.ok, true, pick.content);
+    for (const p of h.manager._players(GUILD)) {
+      if (p.userId === dayPick) continue;
+      const v = await h.manager.vote({ guildId: GUILD, voterId: p.userId, targetId: dayPick });
+      assert.equal(v.ok, true, v.content);
+    }
+    await h.manager.resolveDay(GUILD);
+    assert.equal(h.manager._player(GUILD, dayPick).alive, false, 'day pick target was hanged');
+
+    // Dawn: the day pick was made while its target lived, but the target is
+    // dead now, so the valid Framer's pick clears the old frame instead of
+    // keeping A framed.
+    const dawn = await h.manager.resolveDawn(GUILD);
+    assert.ok(dawn, 'dawn resolved');
+    assert.deepEqual(framedFlag(h.manager), [], 'old frame cleared when the day-pick target died that day');
+  });
+
+  it('E4: a day Remove frame is honored even though the Framer dies that day', async () => {
+    const h = await runtimeGame();
+    const framer = h.withRole('wolf-shaman').userId;
+    const victim = h.withRole('villager').userId;
+    const gid = h.manager.gameIdFor(GUILD);
+
+    // Night 1: frame A at dawn.
+    h.store.markPhase(`guild:${GUILD}`, 'night');
+    await h.manager.submit({ guildId: GUILD, actorId: framer, ability: 'frame', targets: [victim] });
+    await h.manager.resolveDawn(GUILD);
+    assert.deepEqual(framedFlag(h.manager), [victim]);
+
+    // Day 2: Remove frame for the coming night, then the Framer is hanged.
+    const clear = await h.manager.submit({ guildId: GUILD, actorId: framer, ability: 'frame', targets: [FRAME_CLEAR_ID] });
+    assert.equal(clear.ok, true, clear.content);
+    for (const p of h.manager._players(GUILD)) {
+      if (p.userId === framer) continue;
+      const v = await h.manager.vote({ guildId: GUILD, voterId: p.userId, targetId: framer });
+      assert.equal(v.ok, true, v.content);
+    }
+    await h.manager.resolveDay(GUILD);
+    assert.equal(h.manager._player(GUILD, framer).alive, false, 'framer hanged after the day clear');
+
+    // Dawn: the dayPick clear is honored (author was a living Framer at
+    // submit time), so the frame is gone even though the Framer is dead.
+    const dawn = await h.manager.resolveDawn(GUILD);
+    assert.ok(dawn, 'dawn resolved');
+    assert.deepEqual(framedFlag(h.manager), [], 'day Remove honored after the Framer died that day');
+  });
+
+  it('E5: the dawn-lock window refuses submits and ability checks until cleared', async () => {
+    const h = await runtimeGame();
+    const framer = h.withRole('wolf-shaman').userId;
+    const victim = h.withRole('villager').userId;
+
+    h.store.markPhase(`guild:${GUILD}`, 'night');
+    h.manager._patchFlags(GUILD, { resolvingDawn: true });
+
+    const refused = await h.manager.submit({ guildId: GUILD, actorId: framer, ability: 'frame', targets: [victim] });
+    assert.equal(refused.ok, false, 'submit refused during the dawn window');
+    assert.match(refused.content, /Dawn is resolving/i, refused.content);
+
+    const blocked = h.manager.abilityRefusal(GUILD, framer, 'frame');
+    assert.match(String(blocked), /Dawn is resolving/i, 'abilityRefusal names the dawn window');
+
+    h.manager._patchFlags(GUILD, { resolvingDawn: false });
+    const allowed = await h.manager.submit({ guildId: GUILD, actorId: framer, ability: 'frame', targets: [victim] });
+    assert.equal(allowed.ok, true, allowed.content);
+  });
+
+  it('E6: a redundant Remove frame with no active frame is refused', async () => {
+    const h = await runtimeGame();
+    const framer = h.withRole('wolf-shaman').userId;
+
+    h.store.markPhase(`guild:${GUILD}`, 'night');
+    assert.deepEqual(framedFlag(h.manager) ?? [], [], 'no sticky frame is active');
+    const res = await h.manager.submit({ guildId: GUILD, actorId: framer, ability: 'frame', targets: [FRAME_CLEAR_ID] });
+    assert.equal(res.ok, false, 'redundant Remove refused');
+    assert.match(res.content, /No sticky frame is active/i, res.content);
+  });
+});
+
+describe('sticky frame docs copy pins (round-1 D3)', () => {
+  const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
+
+  it('ROLES.md wolf-shaman section states sticky, Remove frame, day/night, and Wolf Seer immunity', () => {
+    const md = read('../ROLES.md');
+    const start = md.indexOf('#### Wolf Shaman');
+    const section = md.slice(start, start + 1600);
+    assert.match(section, /sticky/i, 'ROLES.md names the sticky frame');
+    assert.match(section, /Remove frame/, 'ROLES.md names Remove frame');
+    assert.match(section, /day/i, 'ROLES.md says usable by day');
+    assert.match(section, /Wolf Seer/i, 'ROLES.md names the Wolf Seer');
+    assert.match(section, /does not fool Wolf Seer/i, 'ROLES.md states the Wolf Seer is not fooled');
+  });
+
+  it('roleDescriptions stays within the length budget and names Remove frame + immunity', () => {
+    const text = ROLE_DETAILS['wolf-shaman'];
+    assert.ok(text.length >= 110 && text.length <= 190, `wolf-shaman brief length ${text.length} within budget`);
+    assert.match(text, /Remove frame/, 'description names Remove frame');
+    assert.match(text, /Wolf Seer is not fooled/, 'description states the immunity');
+  });
+
+  it('help cards: detective names the framed read; wolf-shaman names sticky + immunity', () => {
+    const detective = Object.values(ROLE_CARDS.detective).join(' ');
+    assert.match(detective, /framed player reads as a Wolf/i, 'detective card states the framed read');
+    const shaman = Object.values(ROLE_CARDS['wolf-shaman']).join(' ');
+    assert.match(shaman, /frame is sticky/i, 'wolf-shaman card names the sticky frame');
+    assert.match(shaman, /does not fool Wolf Seer/i, 'wolf-shaman card states the immunity');
+  });
+
+  it('panel verb + teaser: no tonight claim; Bloodhound immunity stated without naming Seer', () => {
+    const panel = buildActionPanel({
+      guildId: GUILD, userId: 'u1', ability: 'frame', candidates: [], names: {},
+      chargesUsed: 0, limit: null, pending: null, stickyFrameId: null,
+    });
+    assert.match(panel.content, /read as a wolf to checks/i, 'panel verb says reads to checks');
+    assert.doesNotMatch(panel.content, /wolf tonight/i, 'panel verb drops the tonight claim');
+    const blurb = roleBrief('wolf-shaman').blurb;
+    assert.match(blurb, /sticky frame/i, 'brief teaser names the sticky frame');
+    assert.match(blurb, /Bloodhound sniff is not fooled/, 'brief teaser states the immunity (spoiler-safe wording)');
+    assert.doesNotMatch(blurb, /\bSeer\b(?!\s*sniff)/, 'brief teaser does not name the Seer role');
+    assert.doesNotMatch(blurb, /\bDetective\b/, 'brief teaser does not name the Detective role');
   });
 });

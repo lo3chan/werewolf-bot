@@ -319,13 +319,22 @@ describe('blind: resolver edges (§5.2 + §8.2)', () => {
 
   it('§8.2 framing: framed collaborator reads Wolf; framed wolf stays Wolf; clean stays clean', () => {
     const mk = () => NIGHT(1, [P('s', 'seer'), P('f', 'wolf-shaman'), P('c', 'collaborator'), P('w', 'wolf'), P('v', 'villager')]);
+    // Round-1 A3: the sticky frame holds ONE target; two picks in one night
+    // are sequential with last-writer-wins (never a union). §8.2 reads are
+    // therefore asserted per single-pick run.
     let out = resolveNight(mk(), {
-      frames: ['c', 'w'],
+      frames: 'c',
       inspects: [{ actor: 's', target: 'c' }, { actor: 's', target: 'w' }, { actor: 's', target: 'v' }],
     });
     assert.equal(out.results.seer.c, 'Wolf'); // explicit §8.2: framed collaborator returns Wolf
-    assert.equal(out.results.seer.w, 'Wolf'); // no inversion to clean
+    assert.equal(out.results.seer.w, 'Wolf'); // a real wolf reads Wolf regardless
     assert.equal(out.results.seer.v, 'Not Wolf');
+    out = resolveNight(mk(), {
+      frames: 'w',
+      inspects: [{ actor: 's', target: 'c' }, { actor: 's', target: 'w' }],
+    });
+    assert.equal(out.results.seer.w, 'Wolf'); // §8.2: framing a wolf inverts nothing
+    assert.equal(out.results.seer.c, 'Not Wolf');
     // Unframed collaborator reads clean (§4.1).
     out = resolveNight(mk(), { inspects: { actor: 's', target: 'c' } });
     assert.equal(out.results.seer.c, 'Not Wolf');

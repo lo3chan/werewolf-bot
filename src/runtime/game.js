@@ -1215,6 +1215,7 @@ export class GameManager {
    */
   abilityRefusal(guildId, userId, ability) {
     const game = this._game(guildId);
+    if (game?.settings?.flags?.resolvingDawn) return 'Dawn is resolving; actions are locked.';
     if (!game) return 'No game here yet — an admin must run /game create.';
     if (game.phase === 'lobby') return 'The game has not started yet — the village is still gathering in the lobby.';
     if (game.phase === 'ended') return 'This game is over — the story has already been told.';
@@ -1305,6 +1306,7 @@ export class GameManager {
 
     if (game.phase === 'lobby') return { ok: false, content: 'The game has not started yet — the village is still gathering in the lobby.' };
     if (game.phase === 'ended') return { ok: false, content: 'This game is over — the story has already been told.' };
+    if (game.settings?.flags?.resolvingDawn) return { ok: false, content: 'Dawn is resolving; actions are locked.' };
 
     const me = this._player(guildId, actorId);
     if (!me) return { ok: false, content: "You are not in this game — only this round's players may act." };
@@ -1387,6 +1389,14 @@ export class GameManager {
     const frameClear = ability === 'frame' && targets.some((t) => String(t) === FRAME_CLEAR_ID);
     if (frameClear) {
       if (targets.length !== 1) return { ok: false, content: 'Choose **Remove frame** on its own — it cannot be combined with a target.' };
+      // Round-1 B3: refuse a Remove click when no sticky frame is active and
+      // no frame pick is already pending for the coming night.
+      const pendingFrame = this.store.getAction?.(gameId, night, 'frame', actorId) ?? null;
+      const pendingClears = pendingFrame && String(pendingFrame.targetId) === FRAME_CLEAR_ID;
+      const hasActiveFrame = Array.isArray(flags.framed) && flags.framed.length > 0;
+      if (!pendingClears && !hasActiveFrame) {
+        return { ok: false, content: 'No sticky frame is active to remove.' };
+      }
     } else if (spec.target === 'player' || spec.target === 'dead' || spec.target === 'three') {
       const need = spec.target === 'three' ? 3 : 1;
       // §4.1 Wolf Cub: after the cub dies the pack mauls two targets next night.
@@ -1441,7 +1451,7 @@ export class GameManager {
 
     // §4.1 Wolf Cub: the resolver reads payload.second for the bonus maul.
     const maulNoKill = ability === 'maul' && targets.length === 1 && String(targets[0]) === KILL_NO_ONE_ID;
-    const payload = { mode: witchMode ?? mode, text, targets, second: maulNoKill ? null : (targets[1] ?? null) };
+    const payload = { mode: witchMode ?? mode, text, targets, second: maulNoKill ? null : (targets[1] ?? null), dayPick: game.phase === 'day' };
     const res = this.store.submitAction(gameId, night, ability, actorId, targets[0] ?? null, payload);
     if (!res.ok && res.reason === 'locked') {
       return { ok: false, content: 'Your action is locked in for dawn — the lockout window has closed.' };
@@ -1680,6 +1690,15 @@ export class GameManager {
     // Morning closes the pack ballot: unpin it before the day begins.
     await this._unpinSlot(guildId, 'pack', 'wolf-den');
 
+    // Dawn lock window (round-1 B1): night submissions must close the moment
+    // dawn starts resolving, or a late submit can slip into the CURRENT
+    // night's pending actions after they were snapshotted and vanish.
+    // submit()/abilityRefusal() refuse while this flag is set.
+    this._patchFlags(guildId, { resolvingDawn: true });
+    const clearDawnLock = () => {
+      if (this._game(guildId)) this._patchFlags(guildId, { resolvingDawn: false });
+    };
+
     const night = this._run(game).night ?? 1;
     this.store.lockMaulAtDawn(gameId, night);
     const pending = this.store.getPendingActions(gameId, night);
@@ -1702,7 +1721,7 @@ export class GameManager {
       for (const f of out.results?.infectionFailed ?? []) {
         if (f?.alphaId != null) delete refundedCounts[`infect:${f.alphaId}`];
       }
-      this.store.updateSettings(gameId, { flags: { ...state.flags, counts: refundedCounts, lastUse: game.settings.flags?.lastUse ?? {} } });
+      this.store.updateSettings(gameId, { flags: { ...state.flags, counts: refundedCounts, lastUse: game.settings.flags?.lastUse ?? {}, resolvingDawn: true } });
     }
 
     await this._applyConversions(guildId, out.conversions ?? []);
@@ -1758,6 +1777,7 @@ export class GameManager {
     // A cancel/end may have removed the game while the narrator was pending.
     const afterNarration = this._game(guildId);
     if (!afterNarration || afterNarration.phase !== 'night') {
+      clearDawnLock();
       return { ok: false, content: 'The game ended while the night was resolving.' };
     }
     // A single failed message must never abort a resolved night: the state
@@ -1782,13 +1802,14 @@ export class GameManager {
     const staleNights = out.deaths.length === 0 ? (this._run(game).staleNights ?? 0) + 1 : 0;
     this._patchRun(guildId, { staleNights });
     if (staleNights >= 3) {
+      clearDawnLock();
       return this._endGame(guildId, {
         winner: 'draw',
         reason: 'Three consecutive nights passed without a single death — nobody was willing to act.',
       });
     }
 
-    if (win?.over) return this._endGame(guildId, win);
+    if (win?.over) { clearDawnLock(); return this._endGame(guildId, win); }
 
     // §1.2 Temporary Silence: a per-user SendMessages deny on #village-square,
     // applied at dawn and removed at Night Start. Without this the Silencer
@@ -1796,6 +1817,7 @@ export class GameManager {
     await this._syncSilences(guildId, out.silenced ?? []);
     const stillNight = this._game(guildId);
     if (!stillNight || stillNight.phase !== 'night') {
+      clearDawnLock();
       return { ok: false, content: 'The game ended while the night was resolving.' };
     }
 
@@ -1809,6 +1831,7 @@ export class GameManager {
       : computeNextFire(next.fireAt + 1, game.settings.morningStartET, game.settings.nightStartET, this._zoneOf(game)).fireAt;
     this.store.setTimer(gameId, 'night', new Date(nightFire).toISOString());
     this.store.markPhase(gameId, 'day');
+    clearDawnLock();
     await this._setVillageReadOnly(false);
     // §5.1: the eclipse lasts until Night Start — clearing it only in
     // resolveDay left a stale true that doubled wolf weight the next day.
@@ -2110,7 +2133,7 @@ export class GameManager {
       mauls,
       infect: infect ? { alphaId: infect.actorId, target: infect.targetId } : null,
       haunts: idList('haunt'),
-      frames: idList('frame'),
+      frames: by('frame').map((a) => ({ actor: a.actorId, target: a.targetId, dayPick: Boolean(a.payload?.dayPick) })),
       sniffs: pairs('sniff'),
       inspects: pairs('inspect'),
       investigates: by('investigate').map((a) => ({ actor: a.actorId, targets: a.payload?.targets ?? [] })),
@@ -3205,9 +3228,13 @@ export class GameManager {
         ? this.store.getAction?.(this.gameIdFor(guildId), night, ability, userId) ?? null
         : null;
       const flags = game.settings.flags ?? {};
-      const stickyFrameId = ability === 'frame' && Array.isArray(flags.framed) && flags.framed.length
+      const rawSticky = ability === 'frame' && Array.isArray(flags.framed) && flags.framed.length
         ? String(flags.framed[flags.framed.length - 1])
         : null;
+      // A framed player who is now dead no longer reads as framed anywhere;
+      // hide the sticky slot instead of offering Remove for a corpse.
+      const stickyTarget = rawSticky ? players.find((p) => String(p.userId) === rawSticky) : null;
+      const stickyFrameId = stickyTarget?.alive ? rawSticky : null;
       let chargesUsed = ability ? (flags.counts?.[`${ability}:${userId}`] ?? 0) : 0;
       let limit = spec
         ? (spec.oncePerGame ? 1 : spec.maxPerGame ?? (spec.configKey ? Number(game.settings.config?.[spec.configKey] ?? 1) : null))

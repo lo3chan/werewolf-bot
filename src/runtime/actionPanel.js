@@ -104,7 +104,7 @@ export function parseActionComponent(customId) {
 const ABILITY_VERB = Object.freeze({
   maul: 'Vote to maul one living player.',
   infect: 'Choose who the pack infects tonight.',
-  frame: 'Choose who will read as a wolf tonight.',
+  frame: 'Choose who will read as a wolf to checks.',
   sniff: 'Choose who to sniff for wolf scent (answer arrives at dawn).',
   haunt: 'Choose who to haunt so their action fails tonight.',
   silence: 'Choose who cannot speak tomorrow.',
@@ -298,7 +298,10 @@ export function buildActionPanel({
     if (stickyFrameId) {
       const sid = String(stickyFrameId);
       const sName = names?.[sid] != null ? sanitizeEcho(String(names[sid]).replace(/\s+/g, ' '), 80) : `<@${sid}>`;
-      lines.push(`Sticky frame: **${sName}** (sticky: persists until you switch or remove it).`);
+      lines.push(`Sticky frame: **${sName}** (active now; persists until you switch or remove it).`);
+      if (pending != null) {
+        lines.push('Pending choice above replaces the sticky frame at the next resolution.');
+      }
     } else {
       lines.push('Sticky frame: none set.');
     }

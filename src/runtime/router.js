@@ -394,9 +394,17 @@ export function createRouter({ manager, io, log = console, isAdmin = null, onCon
     const pending = ability && manager.store?.getAction
       ? manager.store.getAction(manager.gameIdFor(guildId), night, ability, userId) ?? null
       : null;
-    const stickyFrameId = ability === 'frame' && Array.isArray(flags.framed) && flags.framed.length
+    // Round-1 B4: the sticky slot only names a CURRENTLY LIVING player.
+    // A framed player who has died no longer reads as framed anywhere, so
+    // the panel shows "none set" instead of offering Remove for a corpse.
+    // Mirrors the myrole() gate in game.js.
+    const rawStickyFrameId = ability === 'frame' && Array.isArray(flags.framed) && flags.framed.length
       ? String(flags.framed[flags.framed.length - 1])
       : null;
+    const stickyTarget = rawStickyFrameId
+      ? players.find((p) => String(p.userId ?? p.id) === rawStickyFrameId)
+      : null;
+    const stickyFrameId = stickyTarget?.alive === true ? rawStickyFrameId : null;
     const chargesUsed = ability ? (flags.counts?.[`${ability}:${userId}`] ?? 0) : 0;
     const limit = spec
       ? (spec.oncePerGame ? 1 : spec.maxPerGame ?? (spec.configKey ? Number(game.settings?.config?.[spec.configKey] ?? 1) : null))

@@ -115,7 +115,7 @@ export const ROLE_CARDS = {
     'Village Team',
     'Eliminate every living Wolf, including the Traitor Wolf.',
     'Open `/act` each night, choose Investigate, and pick three different players from the menus.',
-    'You learn only Yes or No: Yes means at least one of the three reads as a Wolf, and you are not told which one.\n- Traitor Wolf counts as a Wolf before betrayal and Not a Wolf after; the Monster Hunter also counts as a Wolf.\n- All three must be living and different from each other; you may include yourself.\n- An Apprentice can inherit your role if you die.',
+    'You learn only Yes or No: Yes means at least one of the three reads as a Wolf, and you are not told which one. A framed player reads as a Wolf to your investigation.\n- Traitor Wolf counts as a Wolf before betrayal and Not a Wolf after; the Monster Hunter also counts as a Wolf.\n- All three must be living and different from each other; you may include yourself.\n- An Apprentice can inherit your role if you die.',
   ),
   'doctor': C(
     'Village Team',

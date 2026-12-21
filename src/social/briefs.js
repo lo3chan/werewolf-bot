@@ -41,7 +41,7 @@ export const ROLE_BRIEFS = {
     command: null,
   },
   'wolf-shaman': {
-    blurb: 'You are a wolf. By day or night you can make one player read as a Wolf to checks, and it stays until switched or removed.',
+    blurb: 'You are a wolf. Set a sticky frame on one player: they read as a Wolf to investigative checks, day or night, until you switch or remove it. The Bloodhound sniff is not fooled.',
     command: '/act - choose Frame',
   },
   'wolf-seer': {
