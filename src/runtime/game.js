@@ -37,7 +37,7 @@ import {
 import { resolveNight } from '../engine/resolver.js';
 import { checkWin } from '../engine/wincheck.js';
 import { autoBalance, validateSetup, apprenticeMentorOf } from '../engine/autobalance.js';
-import { getRole, isPackKiller, hasDenAccess, canAlphaInfectTarget } from '../engine/roles.js';
+import { getRole, isPackKiller, hasDenAccess, canAlphaInfectTarget, FRAME_CLEAR_ID } from '../engine/roles.js';
 import { buildHangingPoll, resolveHangingPoll, applyEclipse, KILL_NO_ONE_ID, KILL_NO_ONE_LABEL } from '../discord/polls.js';
 import { generateSummary, renderStaticTemplate, redactForAI, plainDisplayName, safeTheme } from '../ai/narrator.js';
 import { ALIVE_ROLE, DEAD_ROLE, stripAlive_addDead } from '../discord/permissions.js';
@@ -140,7 +140,7 @@ export function howToPlay(settings = {}, nowMs = Date.now()) {
   return [
     '**How to play**',
     `- Two clocks drive the game: **Morning Start ${morning}**${clockTag(nextTimes.morningAt)} resolves the night, **Night Start ${night}**${clockTag(nextTimes.nightAt)} resolves the day (${zone}).`,
-    '- **At night**, if you have a role command, run it with a target. Your choice locks at Morning Start, and picking again the same night replaces it.',
+    '- **Role commands** work through **/act** while you are alive. Night actions lock at Morning Start, and picking again before the lock replaces your choice. A command usable by day takes effect at the next resolution (a daytime pick arms the coming night).',
     '- **By day**, vote in the ballot posted in #village-square. The most-voted player is hanged when night falls; ties follow the admin tie-breaker (No Lynch by default).',
     '- **/myrole** re-sends this card privately. **/help role:<name>** explains any role; **/help** lists everything.',
     '- **Dead?** You keep #graveyard, and one **/lastwords** message. No votes or actions from beyond.',
@@ -165,7 +165,9 @@ export function formatHelpCard(card) {
 export const ABILITIES = Object.freeze({
   maul: { roles: null, phase: 'night', target: 'player' },
   infect: { roles: ['alpha-wolf'], phase: 'night', target: 'player', oncePerGame: true },
-  frame: { roles: ['wolf-shaman'], phase: 'night', target: 'player' },
+  // §4.1: the frame is sticky and the Framer may set/switch/remove it by day
+  // or night (a daytime pick arms the coming night, like douse).
+  frame: { roles: ['wolf-shaman'], phase: 'night', allowDay: true, target: 'player' },
   sniff: { roles: ['wolf-seer'], phase: 'night', target: 'player' },
   haunt: { roles: ['nightmare-wolf'], phase: 'night', target: 'player', cooldownNights: 2 },
   silence: { roles: ['silencer-wolf'], phase: 'night', target: 'player', cooldownNights: 3 },
@@ -189,7 +191,7 @@ export const ABILITIES = Object.freeze({
 export const ABILITY_BLURB = Object.freeze({
   maul: 'Vote with the pack to kill tonight',
   infect: 'Infect tonight\'s victim instead of killing',
-  frame: 'Make a player read as a Wolf tonight',
+  frame: 'Set a sticky frame: a player reads as a Wolf',
   sniff: 'Learn if a player detects as a Wolf',
   haunt: 'Roleblock a player tonight',
   silence: 'Mute a player in the village tomorrow',
@@ -235,7 +237,6 @@ const ABILITY_REFUSAL_NAME = Object.freeze({
 const NIGHT_ONLY_REFUSAL = Object.freeze({
   maul: 'The pack hunts at night — wait for nightfall to vote on a maul.',
   infect: 'The infection spreads only in darkness — wait for nightfall to choose a victim.',
-  frame: 'Framing a player is night work — wait for nightfall.',
   sniff: 'The wolf-seer sniffs the air at night — wait for nightfall.',
   haunt: 'The nightmare only walks at night — wait for nightfall to haunt someone.',
   silence: 'The silencer steals voices at night — wait for nightfall to silence someone.',
@@ -1383,7 +1384,10 @@ export class GameManager {
     if (limit != null && !pending && (counts[`${ability}:${actorId}`] ?? 0) >= limit) {
       return { ok: false, content: `Your ${ABILITY_NOUN(ability)} has no uses left this game (${limit} per game).` };
     }
-    if (spec.target === 'player' || spec.target === 'dead' || spec.target === 'three') {
+    const frameClear = ability === 'frame' && targets.some((t) => String(t) === FRAME_CLEAR_ID);
+    if (frameClear) {
+      if (targets.length !== 1) return { ok: false, content: 'Choose **Remove frame** on its own — it cannot be combined with a target.' };
+    } else if (spec.target === 'player' || spec.target === 'dead' || spec.target === 'three') {
       const need = spec.target === 'three' ? 3 : 1;
       // §4.1 Wolf Cub: after the cub dies the pack mauls two targets next night.
       const twoAllowed = ability === 'maul' && Boolean(flags.cubBonusArmed);
@@ -1468,6 +1472,15 @@ export class GameManager {
     const tAll = targets.length ? targets.map((t) => `<@${t}>`).join(', ') : 'yourself';
     const dawnRel = rel(this._phaseTimes(game).morningAt);
     const byDawn = dawnRel ? ` (${dawnRel})` : '';
+    const dayPhase = game.phase === 'day';
+    const prevFrame = Array.isArray(flags.framed) && flags.framed.length ? String(flags.framed[flags.framed.length - 1]) : null;
+    const frameConfirm = frameClear
+      ? (dayPhase
+        ? 'You cleared your sticky frame for the coming night — the target stops reading as a wolf when that night resolves.'
+        : 'You cleared your sticky frame — the target stops reading as a wolf at dawn.')
+      : (prevFrame && prevFrame !== String(targets[0])
+        ? `You switched your sticky frame to ${t0}${dayPhase ? ' for the coming night' : ''}: checks read them as a wolf until you switch it or remove it.`
+        : `You set your sticky frame on ${t0}${dayPhase ? ' for the coming night' : ''}: checks read them as a wolf until you switch it or remove it.`);
     const confirm = {
       maul: maulNoKill
         ? `Your vote is for Kill No One - nobody dies if the pack settles on that. You may change it until dawn${byDawn}.`
@@ -1477,7 +1490,7 @@ export class GameManager {
       sniff: `You sniffed ${t0}. The answer arrives privately at dawn.`,
       investigate: `Your three names (${tAll}) are sealed. At dawn you learn privately whether any of them is a wolf.`,
       heal: `You are guarding ${t0} tonight. If the wolves come for them, your heal blocks it.`,
-      frame: `You framed ${t0}: anyone checking them tonight sees a wolf.`,
+      frame: frameConfirm,
       haunt: `${t0} is haunted - whatever they tried tonight does nothing.`,
       silence: `${t0} is silenced and cannot speak tomorrow.`,
       forge: `${t0} will be revealed as the role you wrote, if they die.`,
@@ -3184,12 +3197,17 @@ export class GameManager {
       const names = typeof this.io?.displayNames === 'function'
         ? await this.io.displayNames(players.map((p) => p.userId))
         : {};
-      const night = this._run(game).night ?? 1;
+      const spec = ability ? ABILITIES[ability] : null;
+      const runNight = this._run(game).night ?? 1;
+      // A day-time pick on a day-allowed ability belongs to the coming night.
+      const night = spec?.allowDay === true && game.phase === 'day' ? runNight + 1 : runNight;
       const pending = ability
         ? this.store.getAction?.(this.gameIdFor(guildId), night, ability, userId) ?? null
         : null;
-      const spec = ability ? ABILITIES[ability] : null;
       const flags = game.settings.flags ?? {};
+      const stickyFrameId = ability === 'frame' && Array.isArray(flags.framed) && flags.framed.length
+        ? String(flags.framed[flags.framed.length - 1])
+        : null;
       let chargesUsed = ability ? (flags.counts?.[`${ability}:${userId}`] ?? 0) : 0;
       let limit = spec
         ? (spec.oncePerGame ? 1 : spec.maxPerGame ?? (spec.configKey ? Number(game.settings.config?.[spec.configKey] ?? 1) : null))
@@ -3208,6 +3226,7 @@ export class GameManager {
         alternates,
         maxTargets,
         disabledReason,
+        stickyFrameId,
       });
     }
 

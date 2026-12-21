@@ -110,13 +110,13 @@ Team **Wolf Team (§4.1)** · alignment `wolf` · wolf-team member: yes · den a
 
 **Abilities**
 - Action panel: Maul — `night` phase, 1 living player.
-- Action panel: Frame — `night` phase, 1 living player.
+- Action panel: Frame - `day or night` phase, 1 living player (sticky).
 
 **Win condition:** Wolf parity: living wolf-team members (Collaborator included) >= living non-wolves.
 
-**Command syntax:** Action panel: Frame - pick 1 living player from the menu, one target per night, no per-game charge.
+**Command syntax:** `/act` -> Frame, by day or night - pick 1 living player from the menu. A daytime pick arms the coming night. No per-game charge. To clear: `/act` Frame -> Remove frame (sentinel `frame:clear`).
 
-**Edge notes:** The frame makes the target read as a Wolf to inspect and to a Wolf Seer sniff until Morning Start. Framing an actual Wolf changes nothing about the result. No kill power of its own; the pack maul is the kill.
+**Edge notes:** The frame is sticky and persists across nights until the Framer switches target or removes it via `Remove frame` (`/act` Frame -> Remove frame; action sentinel `frame:clear`). It makes the target read as a Wolf to Seer Inspect and Detective Investigate, but it does not fool Wolf Seer Sniff (exact role). Framing an actual Wolf changes nothing about the result. The frame is not cleared if the Framer dies; only a living Framer can switch or remove it. Framing has no kill power of its own; the pack maul is the kill.
 
 #### Wolf Seer (Bloodhound) (`wolf-seer`)
 Team **Wolf Team (§4.1)** · alignment `wolf` · wolf-team member: yes · den access: yes · detects as Wolf: yes · apprentice-eligible: no · kill power: no
@@ -463,7 +463,7 @@ Team **Neutral / Chaos (§4.3)** · alignment `solo` · wolf-team member: no · 
 |---|---|---|---|---|---|
 | `maul` | any den-access role (pack killers) | night | 1 living player | — | Pack vote in #wolf-den; live tally edited there; repeating replaces the pending vote; locked by the dawn lockout window; Wolf Cub allows 2 targets on the next night only |
 | `infect` | Alpha Wolf | night | 1 living player | 1/game, refunded on any failed conversion | Turns the victim into a Wolf at dawn instead of killing them; once per game - any failed infection (Monster Hunter resistance, haunt, invalid/dead target) resets the charge |
-| `frame` | Wolf Shaman (Framer) | night | 1 living player | — | Victim detects as Wolf this night |
+| `frame` | Wolf Shaman (Framer) | day or night | 1 living player | — | Sticky: victim detects as Wolf to Seer Inspect and Detective Investigate until switched or removed via `Remove frame`; a daytime pick arms the coming night; does not fool Wolf Seer Sniff; not cleared if the Framer dies |
 | `sniff` | Wolf Seer (Bloodhound) | night | 1 living player | — | Answer delivered privately at dawn |
 | `haunt` | Nightmare Wolf | night | 1 living player | cooldown 2 nights | Victim's night action does nothing tonight (also blocks silencer/forger/arsonist/assassin) |
 | `silence` | Silencer Wolf | night | 1 living player | cooldown 3 nights | Victim cannot speak in #village-square tomorrow; also silence-locks the Silencer role |

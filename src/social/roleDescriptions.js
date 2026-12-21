@@ -23,7 +23,7 @@ export const ROLE_DETAILS = Object.freeze({
   wolf: 'Wolf team: maul one living player and win at parity. Each night the pack votes together in #wolf-den to choose the victim.',
   'wolf-cub': 'Wolf team; maul with the pack nightly. If you die, the pack gets two maul targets on the very next night only, then back to one.',
   collaborator: 'You win with the Wolf Team and know the wolves via /myrole. You read as Not a Wolf, lack #wolf-den, and never keep the game alive alone.',
-  'wolf-shaman': 'Wolf team. Each night, besides the maul, frame one living player to read as a Wolf until morning. Framing a real Wolf does nothing.',
+  'wolf-shaman': 'Wolf team. Day or night, stick a frame on one player: reads Wolf to Seer and Detective until switched or removed, even if you die. Wolf Seer is not fooled; framing a Wolf is a no-op.',
   'wolf-seer': 'Wolf team. Each night, besides the maul, sniff one living player to learn their exact role, unfooled by framing. A haunt blocks the result.',
   'nightmare-wolf': 'Wolf team. Each night, besides the maul, haunt one living player so their personal action does nothing. Usable every other night.',
   'alpha-wolf': 'You are a Wolf. Once per game, instead of the pack maul, you can infect one living player: they become a Wolf at dawn.',

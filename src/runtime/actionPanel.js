@@ -7,7 +7,7 @@
 // list (so they work in DMs too), long lists paginate with Previous/Next
 // buttons, and the Forger's role name comes from a modal.
 
-import { getRole, canAlphaInfectTarget } from '../engine/roles.js';
+import { getRole, canAlphaInfectTarget, FRAME_CLEAR_ID } from '../engine/roles.js';
 import { KILL_NO_ONE_ID, KILL_NO_ONE_LABEL } from '../discord/polls.js';
 import { sanitizeEcho } from '../social/safetext.js';
 
@@ -80,6 +80,7 @@ export function abilityForRole(roleId) {
  *   actgo:<ability>            confirm button (trap, eclipse)
  *   actmode:<ability>:<ward|curse>  witch mode button
  *   actpage:<ability>:<ward|curse|->:<n>  pagination button (page n)
+ *   actclear:<ability>       "Remove frame" button (sticky frame clear)
  */
 export function parseActionComponent(customId) {
   const id = String(customId ?? '');
@@ -95,6 +96,8 @@ export function parseActionComponent(customId) {
   if (m) return { ability: m[1], mode: null };
   m = /^actpage:([a-z][a-z-]*):(ward|curse|-):(\d+)$/.exec(id);
   if (m) return { ability: m[1], mode: m[2] === '-' ? null : m[2], page: Number(m[3]) };
+  m = /^actclear:([a-z][a-z-]*)$/.exec(id);
+  if (m) return { ability: m[1], mode: 'clear', clear: true };
   return null;
 }
 
@@ -193,6 +196,7 @@ function pendingSummary(pending, names) {
   if (!ids.length && !mode) return null;
   const who = ids.map((id) => {
     if (String(id) === KILL_NO_ONE_ID) return KILL_NO_ONE_LABEL;
+    if (String(id) === FRAME_CLEAR_ID) return 'Remove frame (clears at next resolution)';
     const name = names?.[id];
     if (name != null) return sanitizeEcho(String(name).replace(/\s+/g, ' '), 80);
     return /^\d{15,25}$/.test(String(id)) ? `<@${id}>` : `Player ${sanitizeEcho(id, 8)}`;
@@ -228,6 +232,7 @@ export function buildActionPanel({
   page = 0,
   selectedIds = [],
   disabledReason = null,
+  stickyFrameId = null,
 } = {}) {
   const baseRole = String(roleId ?? 'passive').split(':')[0];
   const roleName = getRole(baseRole)?.name ?? baseRole;
@@ -289,6 +294,15 @@ export function buildActionPanel({
   lines.push(`Ability: **${ABILITY_SWITCH_LABEL[ability] ?? 'Your power'}** — ${ABILITY_VERB[ability] ?? 'Choose your target below.'}`);
   if (phase) lines.push(`Phase: **${phase}**`);
   lines.push(`Current choice: ${pendingSummary(pending, names) ?? 'nothing chosen yet'}.`);
+  if (ability === 'frame') {
+    if (stickyFrameId) {
+      const sid = String(stickyFrameId);
+      const sName = names?.[sid] != null ? sanitizeEcho(String(names[sid]).replace(/\s+/g, ' '), 80) : `<@${sid}>`;
+      lines.push(`Sticky frame: **${sName}** (sticky: persists until you switch or remove it).`);
+    } else {
+      lines.push('Sticky frame: none set.');
+    }
+  }
 
   if (limit != null) {
     const used = Number(chargesUsed) || 0;
@@ -421,10 +435,14 @@ export function buildActionPanel({
   }
 
   if (kind === 'target') {
+    const clearButton = ability === 'frame' && stickyFrameId
+      ? [{ customId: 'actclear:frame', label: 'Remove frame', style: 'Danger' }]
+      : [];
     if (!candidates.length) {
       lines.push('No eligible target right now.');
       const out = { content: lines.join('\n').slice(0, 2000), page: safePage, pageCount };
-      if (altButtons.length) out.buttons = altButtons;
+      const frameButtons = fitButtons([...clearButton, ...altButtons], 5);
+      if (frameButtons.length) out.buttons = frameButtons;
       return out;
     }
     const rawMax = Number(maxTargets);
@@ -451,7 +469,7 @@ export function buildActionPanel({
       const critical = ability === 'maul' && !chosen.length
         ? [{ customId: 'actgo:maul', label: 'Kill no one', style: 'Success' }]
         : [];
-      const buttons = fitButtons([...done, ...pageButtons, ...critical, ...altButtons], 4);
+      const buttons = fitButtons([...done, ...pageButtons, ...critical, ...clearButton, ...altButtons], 4);
       if (buttons.length) out.buttons = buttons;
       return out;
     }
@@ -474,7 +492,7 @@ export function buildActionPanel({
     const critical = ability === 'maul'
       ? [{ customId: 'actgo:maul', label: 'Kill no one', style: 'Success', newRow: true }]
       : [];
-    const buttons = fitButtons([...pageButtons, ...critical, ...altButtons], 4);
+    const buttons = fitButtons([...pageButtons, ...critical, ...clearButton, ...altButtons], 4);
     if (buttons.length) out.buttons = buttons;
     return out;
   }

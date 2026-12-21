@@ -60,8 +60,8 @@ export const ROLE_CARDS = {
   'wolf-shaman': C(
     'Wolf Team',
     'Your team wins once the living wolves (including a Collaborator) equal or outnumber everyone else.',
-    'Open `/act` each night, choose Frame, and pick a player from the menu.',
-    'A framed player reads as a Wolf to inspection until Morning Start.\n- Framing a real Wolf changes nothing.\n- Framing is not a kill; the pack maul is the pack\'s kill.',
+    'Open `/act` by day or night, choose Frame, and pick a player from the menu. A daytime pick arms the coming night.',
+    'A framed player reads as a Wolf to Seer Inspect and Detective Investigate. The frame is sticky: it persists across nights until you switch target or remove it with `/act` Frame -> Remove frame, and it is not cleared if you die - only a living Framer can switch or remove it.\n- Framing does not fool Wolf Seer Sniff, which returns the exact role.\n- Framing a real Wolf changes nothing.\n- Framing is not a kill; the pack maul is the pack\'s kill.',
   ),
   'wolf-seer': C(
     'Wolf Team',

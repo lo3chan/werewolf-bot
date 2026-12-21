@@ -38,7 +38,7 @@
 
 import { checkWin } from './wincheck.js';
 import { apprenticeMentorOf } from './autobalance.js';
-import { detectsAsWolf, hasDenAccess, canAlphaInfectTarget, getRole } from './roles.js';
+import { detectsAsWolf, hasDenAccess, canAlphaInfectTarget, getRole, FRAME_CLEAR_ID } from './roles.js';
 
 // §8.2 "Drunk Pool Exhaustion": awaken into a random *unallocated*
 // Village/Neutral role; if every pool role is already in play -> Villager.
@@ -174,19 +174,46 @@ export function resolveNight(state, actions = {}) {
   }
 
   // ---- Step 3: Framing — Wolf Shaman /frame (§5.2.3) ----
-  // Target registers as Wolf to Seer AND Detective until Morning Start.
-  // Framing a Wolf/Collaborator does not invert anything (§8.2).
+  // The frame is STICKY: a target stays framed across nights until the Framer
+  // switches it to someone else or removes it (FRAME_CLEAR_ID). A night with
+  // no frame submission leaves the frame exactly where it is. Because the
+  // frame is the role's one lasting effect, it is not erased if the Framer
+  // dies; only a living Framer can switch or remove it.
+  // Target registers as Wolf to Seer AND Detective; Wolf Seer Sniff still sees
+  // the exact role. Framing a Wolf/Collaborator does not invert anything (§8.2).
   const framed = new Set(Array.isArray(F.framed) ? F.framed : []);
   {
+    const frames = asArray(actions.frames);
     const framers = state.players.filter((p) => p.alive && p.role === 'wolf-shaman');
-    for (const t of asArray(actions.frames)) {
-      if (framers.length === 0) { step(3, 'frame-ignored', `No living Wolf Shaman; frame on ${t} ignored.`); continue; }
-      if (framers.some((f) => blocked.has(f.id))) { step(3, 'frame-blocked', `Framer haunted; frame on ${t} cancelled.`); continue; }
-      if (!wasAlive(t)) { step(3, 'frame-ignored', `Frame target ${t} not alive.`); continue; }
-      framed.add(t);
-      step(3, 'frame', `${t} framed — reads as Wolf tonight.`);
+    const clearRequested = frames.some((raw) => String(typeof raw === 'string' ? raw : raw?.target ?? raw?.targetId ?? '') === FRAME_CLEAR_ID);
+    const picks = frames.filter((raw) => String(typeof raw === 'string' ? raw : raw?.target ?? raw?.targetId ?? '') !== FRAME_CLEAR_ID);
+    if (framers.length === 0) {
+      if (frames.length > 0) step(3, 'frame-ignored', 'No living Wolf Shaman; sticky frame unchanged.');
+      else step(3, 'frame-persist', framed.size > 0 ? `Sticky frame remains on ${[...framed].join(', ')} (no living Wolf Shaman).` : 'No sticky frame set (no living Wolf Shaman).');
+    } else if (frames.length === 0) {
+      step(3, 'frame-persist', framed.size > 0 ? `Sticky frame remains on ${[...framed].join(', ')}.` : 'No sticky frame set.');
+    } else if (framers.every((f) => blocked.has(f.id))) {
+      step(3, 'frame-blocked', 'Framer haunted; sticky frame unchanged.');
+    } else {
+      const next = new Set();
+      for (const raw of picks) {
+        const t = typeof raw === 'string' ? raw : raw?.target ?? raw?.targetId;
+        if (!t) continue;
+        if (!wasAlive(t)) { step(3, 'frame-ignored', `Frame target ${t} not alive.`); continue; }
+        next.add(String(t));
+        step(3, 'frame', `${t} framed — sticky: reads as Wolf until switched or removed.`);
+      }
+      if (next.size > 0) {
+        framed.clear();
+        for (const t of next) framed.add(t);
+      } else if (clearRequested) {
+        framed.clear();
+        step(3, 'frame-cleared', 'Framer removed the sticky frame.');
+      } else {
+        step(3, 'frame-ignored', 'No valid frame target; sticky frame unchanged.');
+      }
     }
-    if (asArray(actions.frames).length === 0) step(3, 'frame', 'No frames submitted.');
+    F.framed = [...framed];
   }
 
   // ---- Step 4: Trapper Arming (§5.2.4) ----

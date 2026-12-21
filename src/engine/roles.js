@@ -19,6 +19,13 @@
 // assassinate / arsonist retaliation). Used for setup validation + docs.
 const def = (role) => Object.freeze({ ...role, defaultConfig: role.defaultConfig ?? {} });
 
+/**
+ * Action-panel sentinel for the Wolf Shaman's "Remove frame" button. It rides
+ * the ordinary action row (target id) so the resolver can clear the sticky
+ * frame with the same dawn path that switches it. Real Discord ids are snowflakes.
+ */
+export const FRAME_CLEAR_ID = 'frame:clear';
+
 export const ROLES = Object.freeze({
   // ---- §4.1 Wolf Team (Evil) ----
   'wolf': def({ id: 'wolf', name: 'Wolf', team: 'wolf', alignment: 'wolf', wolfTeam: true, denAccess: true, killPower: true, apprenticeEligible: false, detectsAsWolf: true }),

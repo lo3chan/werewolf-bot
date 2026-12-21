@@ -21,7 +21,7 @@ import { buildMenuPayload, parseConfigButton, parseConfigSelect, parseForceButto
 import { COMMAND_ACCESS } from './access.js';
 import { ABILITIES } from './game.js';
 import { sanitizeEcho } from '../social/safetext.js';
-import { isPackKiller, hasDenAccess } from '../engine/roles.js';
+import { isPackKiller, hasDenAccess, FRAME_CLEAR_ID } from '../engine/roles.js';
 import { buildActionPanel, parseActionComponent, abilityForRole, allowsSelfTarget } from './actionPanel.js';
 import { KILL_NO_ONE_ID } from '../discord/polls.js';
 import { nextPhaseTimes, when } from '../time/discordTime.js';
@@ -385,12 +385,18 @@ export function createRouter({ manager, io, log = console, isAdmin = null, onCon
     const names = typeof io?.displayNames === 'function'
       ? await io.displayNames(players.map((p) => p.userId))
       : {};
-    const night = manager._run?.(game)?.night ?? 1;
+    const spec = ability ? ABILITIES[ability] : null;
+    const flags = game.settings?.flags ?? {};
+    // A day-time pick on a day-allowed ability (frame) belongs to the coming
+    // night — mirrors game.js myrole() so the pending choice reads correctly.
+    const runNight = manager._run?.(game)?.night ?? 1;
+    const night = spec?.allowDay === true && game.phase === 'day' ? runNight + 1 : runNight;
     const pending = ability && manager.store?.getAction
       ? manager.store.getAction(manager.gameIdFor(guildId), night, ability, userId) ?? null
       : null;
-    const spec = ability ? ABILITIES[ability] : null;
-    const flags = game.settings?.flags ?? {};
+    const stickyFrameId = ability === 'frame' && Array.isArray(flags.framed) && flags.framed.length
+      ? String(flags.framed[flags.framed.length - 1])
+      : null;
     const chargesUsed = ability ? (flags.counts?.[`${ability}:${userId}`] ?? 0) : 0;
     const limit = spec
       ? (spec.oncePerGame ? 1 : spec.maxPerGame ?? (spec.configKey ? Number(game.settings?.config?.[spec.configKey] ?? 1) : null))
@@ -411,6 +417,7 @@ export function createRouter({ manager, io, log = console, isAdmin = null, onCon
       page,
       maxTargets,
       selectedIds,
+      stickyFrameId,
     });
   }
 
@@ -825,6 +832,13 @@ export function createRouter({ manager, io, log = console, isAdmin = null, onCon
             targets: act.ability === 'maul' ? [KILL_NO_ONE_ID] : [],
           });
         return editConfirmation(interaction, act.ability, res.content);
+      }
+      if (id.startsWith('actclear:') || act.clear) {
+        if (act.ability !== 'frame') return ephemeral(interaction, 'That button is no longer active.');
+        await deferUpdateFor(interaction);
+        clearPicks(guildId, userId);
+        const { res } = await submitPick(guildId, userId, 'frame', [FRAME_CLEAR_ID]);
+        return editConfirmation(interaction, 'frame', res.content);
       }
       // `act:<ability>` on a button is the "Change it" link back to the panel.
       await deferUpdateFor(interaction);

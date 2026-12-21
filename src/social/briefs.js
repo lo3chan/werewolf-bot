@@ -41,7 +41,7 @@ export const ROLE_BRIEFS = {
     command: null,
   },
   'wolf-shaman': {
-    blurb: 'You are a wolf. Each night you can make one player look like a wolf to anyone checking.',
+    blurb: 'You are a wolf. By day or night you can make one player read as a Wolf to checks, and it stays until switched or removed.',
     command: '/act - choose Frame',
   },
   'wolf-seer': {
